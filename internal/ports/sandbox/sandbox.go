@@ -58,14 +58,14 @@ type CommandRequest struct {
 	Command     []string
 }
 
-// UnstartedError reports a failure that happened before Docker Sandboxes was
-// invoked, so no attached process has shown it to the user.
-type UnstartedError struct {
+// UnrenderedError reports a failure that no attached Docker Sandboxes process
+// has shown to the user, such as one that happened before sbx was invoked.
+type UnrenderedError struct {
 	Err error
 }
 
-func (e UnstartedError) Error() string { return e.Err.Error() }
-func (e UnstartedError) Unwrap() error { return e.Err }
+func (e UnrenderedError) Error() string { return e.Err.Error() }
+func (e UnrenderedError) Unwrap() error { return e.Err }
 
 // RemoveRequest contains the safeguards and streams for sandbox removal.
 // Workspace is the project directory whose environment identifies the sandbox.

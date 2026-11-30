@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -154,7 +155,7 @@ func decodeDiagnosticSummary(data []byte) (diagnosticSummary, error) {
 		Version string             `json:"version"`
 		Checks  *[]diagnosticCheck `json:"checks"`
 	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	if err := decodeLeadingJSON(data, &envelope); err != nil {
 		return diagnosticSummary{}, err
 	}
 	if envelope.Version != "1.1" || envelope.Checks == nil {
@@ -180,7 +181,9 @@ func decodeDiagnosticSummary(data []byte) (diagnosticSummary, error) {
 		case "skip":
 			summary.Skip++
 		default:
-			return diagnosticSummary{}, fmt.Errorf("unsupported diagnostic status %q", check.Status)
+			// A status this release does not know is not a failure, but it
+			// deserves the user's attention.
+			summary.Warn++
 		}
 	}
 	return summary, nil
@@ -199,6 +202,12 @@ func (networkPolicyCheck) Requires() []Fact {
 func (networkPolicyCheck) Run(_ context.Context, environment Environment) Result {
 	status, reported := environment.Facts[FactNetworkPolicyStatus]
 	message := environment.Facts[FactNetworkPolicyMessage]
+	if message == "" {
+		message = "needs attention"
+		if status == "pass" {
+			message = "initialized"
+		}
+	}
 	switch {
 	case reported && status == "pass":
 		return Result{Status: StatusPass, Summary: "global network policy: " + message}
@@ -334,7 +343,7 @@ func parseSbxVersion(output string) (semanticVersion, bool) {
 			Version string `json:"version"`
 		} `json:"client"`
 	}
-	if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+	if err := decodeLeadingJSON([]byte(output), &envelope); err != nil {
 		return semanticVersion{}, false
 	}
 	matches := sbxVersionPattern.FindStringSubmatch(envelope.Client.Version)
@@ -368,3 +377,10 @@ func compareVersions(left, right semanticVersion) int {
 
 func supportedMinimum() semanticVersion { return semanticVersion{major: 0, minor: 54, patch: 0} }
 func supportedMaximum() semanticVersion { return semanticVersion{major: 0, minor: 55, patch: 0} }
+
+// decodeLeadingJSON decodes the first JSON document in data. Docker Sandboxes
+// may print an update notice after machine-readable output, so trailing text
+// is ignored.
+func decodeLeadingJSON(data []byte, value any) error {
+	return json.NewDecoder(bytes.NewReader(data)).Decode(value)
+}

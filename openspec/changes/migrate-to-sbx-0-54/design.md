@@ -89,8 +89,11 @@ dependency direction is introduced.
    `<os.UserConfigDir()>/sbxflow/environments/<sha256 of the canonical project
 directory>/sbxenv.yaml`. On macOS that is `~/Library/Application Support/…`,
    and on Linux it is `$XDG_CONFIG_HOME` or `~/.config`. The directory is
-   owner-only, the file is mode 0600, and it is rewritten atomically before
-   each create, run, or exec. The path must never resolve inside the
+   owner-only, and the file is mode 0600. Creation rewrites the file
+   atomically from the current declaration. Run and exec reuse the record of
+   the existing sandbox, and write one only if none exists. That keeps the
+   record matching the sandbox that Docker removes, and matches sbxflow's rule
+   of not reconciling existing sandboxes. The path must never resolve inside the
    workspace. Each worktree is a different directory, so it gets its own
    record and its own approval. The file persists between commands, so an
    approved plan stays approved until its content changes. Teardown uses the

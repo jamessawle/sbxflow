@@ -146,12 +146,14 @@ func (c Client) Inspect(ctx context.Context, name string) (sandboxport.State, er
 	if err != nil {
 		return "", fmt.Errorf("decode Docker Sandbox state from `sbx ls --json`: %w", err)
 	}
-	if listing.Sandboxes == nil {
-		return "", errors.New("decode Docker Sandbox state from `sbx ls --json`: missing sandboxes collection")
-	}
 	state := sandboxport.StateAbsent
 	matches := 0
-	for _, candidate := range *listing.Sandboxes {
+	// A Go client may encode an empty listing as null.
+	var candidates []sandboxListingEntry
+	if listing.Sandboxes != nil {
+		candidates = *listing.Sandboxes
+	}
+	for _, candidate := range candidates {
 		if candidate.Name != name {
 			continue
 		}
@@ -174,7 +176,7 @@ func (c Client) Inspect(ctx context.Context, name string) (sandboxport.State, er
 // CreateSandbox provisions a sandbox without attaching to its agent, so a
 // caller can scope policy to the new sandbox before entering it.
 func (c Client) CreateSandbox(ctx context.Context, request CreateRequest, streams Streams) error {
-	return c.runEnvironmentCommand(ctx, "sandbox creation", request.Environment,
+	return c.runEnvironmentCommand(ctx, "sandbox creation", request.Environment, writeRecord,
 		func(path string) []string { return []string{"env", "create", path} },
 		InteractiveInvocation{Stdin: streams.In, Stdout: streams.Out, Stderr: streams.Err},
 	)
@@ -182,7 +184,7 @@ func (c Client) CreateSandbox(ctx context.Context, request CreateRequest, stream
 
 // RunSandbox enters an existing sandbox and remains attached until sbx exits.
 func (c Client) RunSandbox(ctx context.Context, request RunRequest, streams Streams) error {
-	return c.runEnvironmentCommand(ctx, "sandbox execution", request.Environment,
+	return c.runEnvironmentCommand(ctx, "sandbox execution", request.Environment, reuseRecord,
 		func(path string) []string { return []string{"env", "run", path} },
 		InteractiveInvocation{Stdin: streams.In, Stdout: streams.Out, Stderr: streams.Err},
 	)
@@ -191,7 +193,7 @@ func (c Client) RunSandbox(ctx context.Context, request RunRequest, streams Stre
 // ExecuteCommand runs a literal argument vector in the sandbox workspace. It
 // deliberately leaves stdin detached while forwarding stdout and stderr.
 func (c Client) ExecuteCommand(ctx context.Context, request CommandRequest, streams Streams) error {
-	return c.runEnvironmentCommand(ctx, "sandbox command execution", request.Environment,
+	return c.runEnvironmentCommand(ctx, "sandbox command execution", request.Environment, reuseRecord,
 		func(path string) []string {
 			return append([]string{noInput, "env", "exec", path, "--"}, request.Command...)
 		},
@@ -199,32 +201,60 @@ func (c Client) ExecuteCommand(ctx context.Context, request CommandRequest, stre
 	)
 }
 
-// runEnvironmentCommand writes the environment to the project's stable record
-// and runs one `sbx env` subcommand against it under the kit trust variables.
-// The purpose names the operation in the executable lookup failure.
+// recordUse selects whether an environment command replaces the project's
+// record or reuses the one that describes the existing sandbox.
+type recordUse bool
+
+const (
+	writeRecord recordUse = false
+	reuseRecord recordUse = true
+)
+
+// runEnvironmentCommand runs one `sbx env` subcommand against the project's
+// stable record under the kit trust variables. Creation writes the record
+// from the current environment. Commands for an existing sandbox reuse its
+// record, so the sandbox is neither reconciled nor described by a document
+// that Docker Sandboxes would no longer match on removal; they write one only
+// when none exists. The purpose names the operation in the lookup failure.
 func (c Client) runEnvironmentCommand(
 	ctx context.Context,
 	purpose string,
 	environment sandboxport.Environment,
+	use recordUse,
 	arguments func(path string) []string,
 	invocation InteractiveInvocation,
 ) error {
 	executable, err := c.Commands.LookPath("sbx")
 	if err != nil {
-		return fmt.Errorf("locate sbx for %s: %w", purpose, err)
+		return sandboxport.UnrenderedError{Err: fmt.Errorf("locate sbx for %s: %w", purpose, err)}
 	}
 	trust, err := kitTrustEnvironment(environment.AllowedSources, environment.AllowLocalKits)
 	if err != nil {
-		return err
+		return sandboxport.UnrenderedError{Err: err}
 	}
-	record, err := c.writeRecord(environment)
+	record, err := c.environmentRecord(environment, use)
 	if err != nil {
-		return sandboxport.UnstartedError{Err: err}
+		return sandboxport.UnrenderedError{Err: err}
 	}
 	invocation.Executable = executable
 	invocation.Args = arguments(record.path)
 	invocation.Environment = trust
 	return c.Interactive.Run(ctx, invocation)
+}
+
+// environmentRecord returns the record for an environment command, writing it
+// unless the command reuses an existing record for the same sandbox.
+func (c Client) environmentRecord(environment sandboxport.Environment, use recordUse) (environmentRecord, error) {
+	if use == reuseRecord {
+		record, err := c.readRecord(environment.Name, environment.Workspace)
+		if err == nil {
+			return record, nil
+		}
+		if !errors.Is(err, errNoRecord) {
+			return environmentRecord{}, err
+		}
+	}
+	return c.writeRecord(environment)
 }
 
 // kitTrustEnvironment builds environment variables that configure trusted Docker kit sources and local-kit access.
@@ -261,11 +291,11 @@ func (c Client) StopSandbox(ctx context.Context, name string, streams Streams) e
 func (c Client) RemoveSandbox(ctx context.Context, request RemoveRequest) error {
 	executable, err := c.Commands.LookPath("sbx")
 	if err != nil {
-		return fmt.Errorf("locate sbx for sandbox removal: %w", err)
+		return sandboxport.UnrenderedError{Err: fmt.Errorf("locate sbx for sandbox removal: %w", err)}
 	}
 	record, err := c.readRecord(request.Name, request.Workspace)
 	if err != nil {
-		return sandboxport.UnstartedError{Err: err}
+		return sandboxport.UnrenderedError{Err: err}
 	}
 	args := []string{"env", "rm", record.path}
 	if request.Force {
@@ -277,7 +307,10 @@ func (c Client) RemoveSandbox(ctx context.Context, request RemoveRequest) error 
 	}); err != nil {
 		return err
 	}
-	return record.remove()
+	if err := record.remove(); err != nil {
+		return sandboxport.UnrenderedError{Err: fmt.Errorf("sandbox %q was removed, but its sbxflow environment record could not be deleted: %w", request.Name, err)}
+	}
+	return nil
 }
 
 func nonempty(values ...string) []string {

@@ -34,6 +34,7 @@ func TestCompatibilityCheck(t *testing.T) {
 		{name: "pre-release at lower boundary", lookupPath: "/fake/sbx", output: versionOutput("v0.54.0-rc.1"), wantStatus: StatusFail, wantText: "pre-release"},
 		{name: "build metadata is released", lookupPath: "/fake/sbx", output: versionOutput("v0.54.0+build.7"), wantStatus: StatusPass, wantText: "compatible"},
 		{name: "trailing text is rejected", lookupPath: "/fake/sbx", output: versionOutput("v0.54.0 extra"), wantStatus: StatusFail, wantText: "unrecognized"},
+		{name: "update notice after version", lookupPath: "/fake/sbx", output: successfulOutput(fixture(t, "version.json") + "\nDocker Sandboxes Update Available\n"), wantStatus: StatusPass, wantText: "compatible"},
 	}
 
 	for _, test := range tests {
@@ -95,7 +96,8 @@ func TestDiagnosticsCheckSummaries(t *testing.T) {
 		{name: "malformed", stdout: `{`, wantStatus: StatusFail, wantText: "could not be summarized"},
 		{name: "previous envelope", stdout: `{"version":"1.0","checks":[],"summary":{"pass":1,"warn":0,"fail":0,"skip":0}}`, wantStatus: StatusFail, wantText: "could not be summarized"},
 		{name: "missing checks", stdout: `{"version":"1.1","summary":{"pass":1,"warn":0,"fail":0,"skip":0}}`, wantStatus: StatusFail, wantText: "could not be summarized"},
-		{name: "unknown check status", stdout: `{"version":"1.1","checks":[{"id":"daemon","status":"broken"}]}`, wantStatus: StatusFail, wantText: "could not be summarized"},
+		{name: "unknown check status counts as a warning", stdout: `{"version":"1.1","checks":[{"id":"daemon","status":"info"}]}`, wantStatus: StatusWarn, wantText: "0 passed, 1 warned, 0 failed, 0 skipped"},
+		{name: "update notice after envelope", stdout: `{"version":"1.1","checks":[{"id":"daemon","status":"pass"}]}` + "\nDocker Sandboxes Update Available\n", wantStatus: StatusPass, wantText: "1 passed"},
 		{name: "check without id", stdout: `{"version":"1.1","checks":[{"status":"pass"}]}`, wantStatus: StatusFail, wantText: "could not be summarized"},
 	}
 
@@ -132,6 +134,7 @@ func TestNetworkPolicyCheck(t *testing.T) {
 		{name: "warning", facts: policyFacts("warn", "not initialized"), wantStatus: StatusWarn, wantText: "global network policy: not initialized"},
 		{name: "failure is at most a warning", facts: policyFacts("fail", "not initialized"), wantStatus: StatusWarn, wantText: "global network policy: not initialized"},
 		{name: "skipped", facts: policyFacts("skip", "Skipped: Daemon failed"), wantStatus: StatusWarn, wantText: "could not be checked"},
+		{name: "empty message", facts: policyFacts("pass", ""), wantStatus: StatusPass, wantText: "global network policy: initialized"},
 		{name: "missing", facts: nil, wantStatus: StatusWarn, wantText: "could not be checked"},
 	}
 

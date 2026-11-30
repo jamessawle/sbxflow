@@ -25,6 +25,7 @@ func TestInspectUsesExactMachineReadableState(t *testing.T) {
 		{name: "stopped", output: `[{"name":"project","status":"stopped"}]`, want: sandboxport.StateStopped},
 		{name: "exact name", output: `[{"name":"project-extra","status":"running"}]`, want: sandboxport.StateAbsent},
 		{name: "absent", output: `[]`, want: sandboxport.StateAbsent},
+		{name: "null listing has no sandboxes", output: `null`, want: sandboxport.StateAbsent},
 		{name: "recorded 0.54.1 fields", output: `[{"name":"project","id":"aac030e0-53c4-45f7-87a2-d3d349772617","agent":"shell","status":"stopped","last_used_at":"2026-10-06T09:14:53.021681Z","mounts":["/workspace/project:/workspace/project"],"workspaces":["/workspace/project"],"created_at":"2026-10-06T09:11:47Z"}]`, want: sandboxport.StateStopped},
 		{
 			name:   "running before box-drawn update notice",
@@ -68,7 +69,6 @@ func TestInspectRejectsInvalidResults(t *testing.T) {
 		{name: "near-match notice title", output: []byte(`[]` + "\nDocker Sandbox Update Available\n"), want: "unexpected trailing output"},
 		{name: "unknown trailing output", output: []byte(`[]` + "\nunrelated warning\n"), want: "unexpected trailing output"},
 		{name: "previous object envelope", output: []byte(`{"sandboxes":[]}`), want: "decode"},
-		{name: "missing collection", output: []byte(`null`), want: "missing sandboxes collection"},
 		{name: "duplicate", output: []byte(`[{"name":"project","status":"running"},{"name":"project","status":"running"}]`), want: "2 exact-name matches"},
 		{name: "unknown", output: []byte(`[{"name":"project","status":"starting"}]`), want: "unrecognized lifecycle state"},
 	} {

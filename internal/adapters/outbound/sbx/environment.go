@@ -12,12 +12,17 @@ import (
 	sandboxport "github.com/jamessawle/sbxflow/internal/ports/sandbox"
 )
 
-const (
-	recordFilename = "sbxenv.yaml"
-	// errNoRecordFormat explains how to remove a sandbox that sbxflow cannot
-	// remove because it has no matching environment record.
-	errNoRecordFormat = "no sbxflow environment record for sandbox %q in this project; it was created outside sbxflow or by an earlier version. Remove it with `sbx rm %s` if you intend to delete it"
-)
+const recordFilename = "sbxenv.yaml"
+
+// errNoRecord identifies a project without an environment record for the
+// requested sandbox.
+var errNoRecord = errors.New("no sbxflow environment record")
+
+// noRecordError explains how to remove a sandbox that sbxflow cannot remove
+// because it has no matching environment record.
+func noRecordError(name string) error {
+	return fmt.Errorf("%w for sandbox %q in this project; it was created outside sbxflow or by an earlier version. Remove it with `sbx rm %s` if you intend to delete it", errNoRecord, name, name)
+}
 
 type environmentDocument struct {
 	SchemaVersion string   `yaml:"schemaVersion"`
@@ -117,7 +122,7 @@ func (c Client) readRecord(name, workspace string) (environmentRecord, error) {
 	}
 	data, err := os.ReadFile(record.path)
 	if errors.Is(err, os.ErrNotExist) {
-		return environmentRecord{}, fmt.Errorf(errNoRecordFormat, name, name)
+		return environmentRecord{}, noRecordError(name)
 	}
 	if err != nil {
 		return environmentRecord{}, fmt.Errorf("read Docker Sandbox environment: %w", err)
@@ -129,7 +134,7 @@ func (c Client) readRecord(name, workspace string) (environmentRecord, error) {
 		return environmentRecord{}, fmt.Errorf("decode Docker Sandbox environment %q: %w", record.path, err)
 	}
 	if document.Name != name {
-		return environmentRecord{}, fmt.Errorf(errNoRecordFormat, name, name)
+		return environmentRecord{}, noRecordError(name)
 	}
 	return record, nil
 }

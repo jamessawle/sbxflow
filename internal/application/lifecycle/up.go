@@ -75,10 +75,10 @@ func (e AttachedProcessError) Error() string { return e.Err.Error() }
 func (e AttachedProcessError) Unwrap() error { return e.Err }
 
 // attachedProcessError marks a Docker operation failure as already rendered,
-// unless the operation failed before Docker Sandboxes was invoked.
+// unless the adapter reports that no Docker process rendered it.
 func attachedProcessError(err error) error {
-	var unstarted sandboxport.UnstartedError
-	if errors.As(err, &unstarted) {
+	var unrendered sandboxport.UnrenderedError
+	if errors.As(err, &unrendered) {
 		return err
 	}
 	return AttachedProcessError{Err: err}

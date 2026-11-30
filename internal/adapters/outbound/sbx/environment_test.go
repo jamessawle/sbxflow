@@ -355,3 +355,59 @@ func environmentPathIndex(args []string) int {
 	}
 	return -1
 }
+
+func TestCommandsForExistingSandboxReuseItsRecord(t *testing.T) {
+	workspace := t.TempDir()
+	interactive := &recordingInteractiveRunner{}
+	client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
+	created := sandboxport.Environment{Name: "project", Agent: "codex", Workspace: workspace}
+	if err := client.CreateSandbox(context.Background(), sandboxport.CreateRequest{Environment: created}, sandboxport.Streams{}); err != nil {
+		t.Fatal(err)
+	}
+	changed := created
+	changed.Agent = "claude"
+	if err := client.RunSandbox(context.Background(), sandboxport.RunRequest{Environment: changed}, sandboxport.Streams{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.ExecuteCommand(context.Background(), sandboxport.CommandRequest{Environment: changed, Command: []string{"true"}}, sandboxport.Streams{}); err != nil {
+		t.Fatal(err)
+	}
+	for index, document := range interactive.documents {
+		if !bytes.Contains(document, []byte("agent: codex\n")) {
+			t.Fatalf("document %d = %s, want the record of the created sandbox", index, document)
+		}
+	}
+}
+
+func TestRunWritesARecordWhenNoneExists(t *testing.T) {
+	interactive := &recordingInteractiveRunner{}
+	client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
+	err := client.RunSandbox(context.Background(), sandboxport.RunRequest{Environment: sandboxport.Environment{
+		Name: "project", Agent: "codex", Workspace: t.TempDir(),
+	}}, sandboxport.Streams{})
+	if err != nil || len(interactive.documents) != 1 || !bytes.Contains(interactive.documents[0], []byte("name: project\n")) {
+		t.Fatalf("RunSandbox() = %v, documents %q, want a written record", err, interactive.documents)
+	}
+}
+
+func TestEnvironmentFailuresBeforeSbxRunsAreUnrendered(t *testing.T) {
+	client := Client{Commands: missingRunner{}, Interactive: &recordingInteractiveRunner{}, StateDirectory: t.TempDir()}
+	err := client.CreateSandbox(context.Background(), sandboxport.CreateRequest{Environment: sandboxport.Environment{
+		Name: "project", Agent: "codex", Workspace: t.TempDir(),
+	}}, sandboxport.Streams{})
+	var unrendered sandboxport.UnrenderedError
+	if !errors.As(err, &unrendered) {
+		t.Fatalf("CreateSandbox() error = %T %v, want an unrendered failure", err, err)
+	}
+	err = client.RemoveSandbox(context.Background(), sandboxport.RemoveRequest{Name: "project", Workspace: t.TempDir()})
+	if !errors.As(err, &unrendered) {
+		t.Fatalf("RemoveSandbox() error = %T %v, want an unrendered failure", err, err)
+	}
+}
+
+type missingRunner struct{}
+
+func (missingRunner) LookPath(string) (string, error) { return "", errors.New("sbx not found") }
+func (missingRunner) Run(context.Context, string, ...string) Output {
+	return Output{}
+}

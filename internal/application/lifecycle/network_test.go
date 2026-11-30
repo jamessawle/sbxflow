@@ -129,7 +129,7 @@ func TestIncompleteNetworkCleanupIsReportedAsAFailedRemoval(t *testing.T) {
 }
 
 func TestRemovalFailureBeforeDockerRunsIsNotMarkedRendered(t *testing.T) {
-	refused := sandboxport.UnstartedError{Err: errors.New("no sbxflow environment record")}
+	refused := sandboxport.UnrenderedError{Err: errors.New("no sbxflow environment record")}
 	err := removeSandbox(context.Background(), &fakeUpSandboxes{removeErr: refused}, "project", "/repo", true, Streams{})
 	var rendered AttachedProcessError
 	if errors.As(err, &rendered) || !errors.Is(err, refused.Err) {
