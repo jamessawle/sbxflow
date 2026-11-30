@@ -1,0 +1,44 @@
+## ADDED Requirements
+
+### Requirement: Environment records are stable per project
+
+sbxflow SHALL write the Docker Sandboxes environment document that it
+generates to one stable, owner-only location per project directory. The
+location SHALL be in the user's configuration directory, outside the
+repository and every mounted workspace, so that Docker Sandboxes' recorded plan
+approval persists across lifecycle commands. Teardown SHALL remove a sandbox
+using the recorded document for its project, and SHALL delete the record after
+successful removal.
+
+#### Scenario: Repeated up reuses the approved environment
+
+- **WHEN** a user runs `up` again for a project whose environment plan was
+  already approved and whose generated document is unchanged
+- **THEN** sbxflow passes Docker Sandboxes the same environment file path
+- **AND** Docker Sandboxes does not ask for approval again
+
+#### Scenario: Worktrees have separate records
+
+- **WHEN** the same repository is checked out in two directories
+- **THEN** each directory uses its own environment record and approval
+
+#### Scenario: Destroy removes using the record
+
+- **WHEN** `destroy` targets an existing sandbox whose project has an
+  environment record with the declared name
+- **THEN** sbxflow asks Docker Sandboxes to remove the environment described by
+  that record
+- **AND** deletes the record after the removal succeeds
+
+#### Scenario: Existing sandbox has no record
+
+- **WHEN** removal targets an existing sandbox but its project has no
+  environment record, or the record describes a different sandbox name
+- **THEN** sbxflow does not remove the sandbox
+- **AND** reports that it can be removed with `sbx rm <name>`
+- **AND** exits with a non-zero status
+
+#### Scenario: Record location is inside the workspace
+
+- **WHEN** the record location resolves inside the mounted workspace
+- **THEN** sbxflow refuses to write the record and reports the placement error
