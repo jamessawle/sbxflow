@@ -16,6 +16,9 @@ type LinkedConfiguration struct {
 	// AgentKit is the pinned kit reference that supplies the agent when
 	// sandbox.agent is not a built-in agent name, and is empty otherwise.
 	AgentKit string
+	// AgentKitLocal reports that AgentKit is a local path, which is resolved
+	// and validated like a local kit selection.
+	AgentKitLocal bool
 }
 
 // LinkedSelection pairs an ordered selection with its named source.
@@ -52,12 +55,16 @@ func Link(configuration Configuration) (LinkedConfiguration, error) {
 		return LinkedConfiguration{}, err
 	}
 	linked.AgentKit = agentKit
+	linked.AgentKitLocal = agentTrust.Source.Type == SourceLocal
 	updateTrust(&linked.Trust, seenPrefixes, agentTrust)
 
 	for index, selection := range configuration.Sandbox.Kits.Use {
 		item, err := linkSelection(configuration.Sandbox.Kits.Sources, index, selection)
 		if err != nil {
 			return LinkedConfiguration{}, err
+		}
+		if agentKit != "" && item.RemoteReference == agentKit {
+			return LinkedConfiguration{}, fmt.Errorf("sandbox.agent kit %q is also selected by sandbox.kits.use[%d]; select it only as the agent", agentKit, index)
 		}
 		updateTrust(&linked.Trust, seenPrefixes, item)
 		linked.Selections = append(linked.Selections, item)
@@ -100,6 +107,9 @@ func gitAgentTrust(reference string) (string, error) {
 	if !found {
 		return "", fmt.Errorf("expected a #ref= fragment that pins the kit")
 	}
+	if strings.Contains(repository, "?") {
+		return "", fmt.Errorf("repository URL must not contain a query")
+	}
 	values, err := url.ParseQuery(fragment)
 	if err != nil || values.Get("ref") == "" {
 		return "", fmt.Errorf("expected a #ref= fragment that pins the kit")
@@ -130,8 +140,9 @@ func ociAgentTrust(reference string) (string, error) {
 			return "", fmt.Errorf("expected a tag other than latest, or a digest, that pins the kit")
 		}
 	}
-	if !strings.Contains(repository, "/") || strings.ContainsAny(repository, "?#") {
-		return "", fmt.Errorf("expected a registry and namespace")
+	registry, _, found := strings.Cut(repository, "/")
+	if !found || strings.ContainsAny(repository, "?#") || (!strings.ContainsAny(registry, ".:") && registry != "localhost") {
+		return "", fmt.Errorf("expected a registry host, such as docker.io, and a namespace")
 	}
 	return repository, nil
 }

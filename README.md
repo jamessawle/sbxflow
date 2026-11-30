@@ -47,8 +47,9 @@ publishes each agent as a versioned kit, so `docker.io/sbx/codex:0.172.0` pins
 the Codex release, whereas `codex` follows Docker's current default. A
 reference can be an OCI reference with a tag other than `latest` or a
 `sha256` digest, a `git+https://` or `git+ssh://` reference with a `#ref=`
-fragment, or a clean absolute local path. Its source is trusted in the same way
-as a selected kit's source.
+fragment, or a clean absolute POSIX path. Its source is trusted in the same way
+as a selected kit's source, and a local agent kit is validated like a local kit
+selection. Do not also select the agent kit in `kits.use`.
 
 Kit sources can be Git repositories, OCI registries, or local directories. Sources are named once and selected in order through `kits.use`.
 

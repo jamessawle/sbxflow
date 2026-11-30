@@ -83,3 +83,28 @@ func localRequests(root string, kits ...string) []declarationport.LocalKitReques
 	}
 	return requests
 }
+
+func TestResolveLocalAgentKitOutsideTheRepository(t *testing.T) {
+	kits := t.TempDir()
+	if err := os.Mkdir(filepath.Join(kits, "codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	request := declarationport.LocalKitRequest{Index: declarationport.AgentKitIndex, Source: "sandbox.agent", Root: kits, Kit: "codex"}
+	targets, err := ResolveLocalKits(filepath.Join(t.TempDir(), Filename), []declarationport.LocalKitRequest{request})
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("ResolveLocalKits() = %#v, %v", targets, err)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(kits, "codex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets[0].Path != want || targets[0].Index != declarationport.AgentKitIndex {
+		t.Fatalf("target = %#v, want %q", targets[0], want)
+	}
+
+	request.Kit = "missing"
+	_, err = ResolveLocalKits(filepath.Join(t.TempDir(), Filename), []declarationport.LocalKitRequest{request})
+	if err == nil || !strings.Contains(err.Error(), "sandbox.agent ") || strings.Contains(err.Error(), "use[-1]") {
+		t.Fatalf("ResolveLocalKits() error = %v, want a sandbox.agent error", err)
+	}
+}

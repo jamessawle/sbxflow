@@ -228,3 +228,42 @@ func TestLinkRejectsUnpinnedOrMalformedAgentKits(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkRejectsAmbiguousAgentKits(t *testing.T) {
+	for name, test := range map[string]struct {
+		agent  string
+		mutate func(*Configuration)
+	}{
+		"Git repository with a query":    {agent: "git+https://github.com/example/agents.git?x=1#ref=v1"},
+		"OCI reference without registry": {agent: "sbx/codex:0.172.0"},
+		"agent kit also selected": {agent: "ghcr.io/example/image:v1", mutate: func(c *Configuration) {
+			c.Sandbox.Kits.Use = []Selection{{Source: "oci", Kit: "image", Version: "v1"}}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configuration := testConfiguration()
+			configuration.Sandbox.Agent = test.agent
+			if test.mutate != nil {
+				test.mutate(&configuration)
+			}
+			_, err := Link(configuration)
+			if err == nil || !strings.Contains(err.Error(), "sandbox.agent") {
+				t.Fatalf("Link() error = %v, want a sandbox.agent error", err)
+			}
+		})
+	}
+}
+
+func TestLocalAgentKitIsResolvedLikeALocalSelection(t *testing.T) {
+	configuration := testConfiguration()
+	configuration.Sandbox.Agent = "/opt/kits/codex"
+	linked, err := Link(configuration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := LocalKitRequests(linked)
+	want := LocalKitRequest{Index: AgentKitIndex, Source: "sandbox.agent", Root: "/opt/kits", Kit: "codex"}
+	if len(requests) != 2 || requests[1] != want {
+		t.Fatalf("requests = %#v, want the local selection and %#v", requests, want)
+	}
+}

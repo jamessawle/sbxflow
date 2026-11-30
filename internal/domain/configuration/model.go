@@ -2,7 +2,11 @@
 // derived trust policy.
 package configuration
 
-import "github.com/jamessawle/sbxflow/internal/ports/declaration"
+import (
+	"path"
+
+	"github.com/jamessawle/sbxflow/internal/ports/declaration"
+)
 
 type SourceType = declaration.SourceType
 
@@ -16,6 +20,10 @@ type Configuration = declaration.Configuration
 type LifecycleTarget = declaration.LifecycleTarget
 type LocalKit = declaration.LocalKit
 type LocalKitRequest = declaration.LocalKitRequest
+
+// AgentKitIndex identifies the local agent kit among local kit requests.
+const AgentKitIndex = declaration.AgentKitIndex
+
 type Sandbox = declaration.Sandbox
 type Workspace = declaration.Workspace
 type WorkspaceMode = declaration.WorkspaceMode
@@ -46,6 +54,14 @@ func LocalKitRequests(linked LinkedConfiguration) []LocalKitRequest {
 			Source: selection.Selection.Source,
 			Root:   selection.Source.Root,
 			Kit:    selection.Selection.Kit,
+		})
+	}
+	if linked.AgentKitLocal {
+		requests = append(requests, LocalKitRequest{
+			Index:  AgentKitIndex,
+			Source: "sandbox.agent",
+			Root:   path.Dir(linked.AgentKit),
+			Kit:    path.Base(linked.AgentKit),
 		})
 	}
 	return requests
