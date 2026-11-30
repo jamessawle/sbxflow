@@ -18,7 +18,7 @@ version: 1
 
 sandbox:
   name: my-project
-  agent: codex
+  agent: docker.io/sbx/codex:0.172.0
 
   workspace:
     mode: clone
@@ -31,17 +31,33 @@ sandbox:
 
   kits:
     sources:
-      community:
-        type: git
-        repo: https://github.com/docker/sbx-kits-contrib.git
-        ref: v0.16.0
+      docker:
+        type: oci
+        base: docker.io/sbx
 
     use:
-      - source: community
+      - source: docker
         kit: mise
+        version: 2026.11.15-0
 ```
 
-Kit sources can be Git repositories, OCI registries, or local directories. Sources are named once and selected in order through `kits.use`. See the [examples](examples/) for complete configurations and the published [JSON Schema](schema/sbxflow.schema.json) for the structural contract.
+`sandbox.agent` is either a built-in Docker Sandboxes agent name, such as
+`codex`, or a pinned sandbox kit reference that supplies the agent. Docker
+publishes each agent as a versioned kit, so `docker.io/sbx/codex:0.172.0` pins
+the Codex release, whereas `codex` follows Docker's current default. A
+reference can be an OCI reference with a tag other than `latest` or a
+`sha256` digest, a `git+https://` or `git+ssh://` reference with a `#ref=`
+fragment, or a clean absolute local path. Its source is trusted in the same way
+as a selected kit's source.
+
+Kit sources can be Git repositories, OCI registries, or local directories. Sources are named once and selected in order through `kits.use`.
+
+Docker Sandboxes 0.54 runs every built-in agent as a v3 kit, and a sandbox
+cannot mix v3 kits with v1 or v2 kits. Select only v3 kits: for example,
+`docker.io/sbx/mise` instead of the v2 `mise` kit in
+`docker/sbx-kits-contrib`. A v1 or v2 kit is accepted by `sbxflow validate`
+but fails when `sbxflow up` creates the sandbox, with an error that names the
+mixed kits. See the [examples](examples/) for complete configurations and the published [JSON Schema](schema/sbxflow.schema.json) for the structural contract.
 
 ## Commands
 
