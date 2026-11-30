@@ -62,6 +62,10 @@ sandbox:
 	for _, agent := range []string{
 		"claude", "codex", "copilot", "cursor", "docker-agent",
 		"droid", "kiro", "opencode", "shell",
+		"docker.io/sbx/codex:0.172.0",
+		"ghcr.io/example/agents/codex@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"git+https://github.com/example/agents.git#ref=v1&dir=codex",
+		"/opt/kits/codex",
 	} {
 		t.Run(agent, func(t *testing.T) {
 			document := strings.Replace(valid, "agent: codex", "agent: "+agent, 1)
@@ -114,7 +118,7 @@ func TestLoadRepositoryDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if configuration.Sandbox.Name != "sbxflow" || configuration.Sandbox.Agent != "codex" {
+	if configuration.Sandbox.Name != "sbxflow" || configuration.Sandbox.Agent != "docker.io/sbx/codex:0.172.0" {
 		t.Fatalf("unexpected repository declaration: %#v", configuration.Sandbox)
 	}
 }
@@ -211,6 +215,8 @@ sandbox:
 			want: "version"},
 		"unsupported agent":          {document: strings.Replace(valid, "agent: codex", "agent: typo", 1), want: "/sandbox/agent"},
 		"retired gemini agent":       {document: strings.Replace(valid, "agent: codex", "agent: gemini", 1), want: "/sandbox/agent"},
+		"relative agent kit path":    {document: strings.Replace(valid, "agent: codex", "agent: ./kits/codex", 1), want: "/sandbox/agent"},
+		"agent kit without pin":      {document: strings.Replace(valid, "agent: codex", "agent: docker.io/sbx/codex", 1), want: "/sandbox/agent"},
 		"unknown root field":         {document: valid + "unknown: true\n", want: "additional properties"},
 		"empty workspace":            {document: strings.Replace(valid, "  kits:", "  workspace: {}\n  kits:", 1), want: "minProperties"},
 		"unknown workspace field":    {document: strings.Replace(valid, "  kits:", "  workspace:\n    unknown: true\n  kits:", 1), want: "unknown"},

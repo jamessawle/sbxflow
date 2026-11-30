@@ -24,8 +24,11 @@ type Streams struct {
 // Environment is a backend-neutral sandbox definition shared by lifecycle
 // operations that may need to resolve its selected kits.
 type Environment struct {
-	Name           string
-	Agent          string
+	Name  string
+	Agent string
+	// AgentKit is the kit reference that supplies the agent when Agent is not
+	// a built-in agent name.
+	AgentKit       string
 	Workspace      string
 	WorkspaceMode  WorkspaceMode
 	Kits           []string

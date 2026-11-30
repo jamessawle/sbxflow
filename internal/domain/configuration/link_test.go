@@ -169,3 +169,62 @@ func cloneConfiguration(configuration Configuration) Configuration {
 	}
 	return clone
 }
+
+func TestLinkClassifiesAgentAndDerivesItsTrust(t *testing.T) {
+	tests := []struct {
+		name       string
+		agent      string
+		wantKit    string
+		wantSource string
+		wantLocal  bool
+	}{
+		{name: "built-in name", agent: "codex"},
+		{name: "pinned OCI agent kit", agent: "ghcr.io/example/agents/codex:0.172.0", wantKit: "ghcr.io/example/agents/codex:0.172.0", wantSource: "ghcr.io/example/agents/codex"},
+		{name: "digest-pinned OCI agent kit", agent: "ghcr.io/example/codex@sha256:" + strings.Repeat("a", 64), wantKit: "ghcr.io/example/codex@sha256:" + strings.Repeat("a", 64), wantSource: "ghcr.io/example/codex"},
+		{name: "Docker Hub agent kit is already trusted", agent: "docker.io/sbx/codex:0.172.0", wantKit: "docker.io/sbx/codex:0.172.0"},
+		{name: "Git agent kit", agent: "git+https://github.com/example/agents.git#ref=v1&dir=codex", wantKit: "git+https://github.com/example/agents.git#ref=v1&dir=codex", wantSource: "github.com/example/agents"},
+		{name: "local agent kit", agent: "/opt/kits/codex", wantKit: "/opt/kits/codex", wantLocal: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			configuration := testConfiguration()
+			configuration.Sandbox.Kits.Use = configuration.Sandbox.Kits.Use[:1]
+			configuration.Sandbox.Agent = test.agent
+			linked, err := Link(configuration)
+			if err != nil {
+				t.Fatalf("Link() error = %v", err)
+			}
+			if linked.AgentKit != test.wantKit {
+				t.Fatalf("AgentKit = %q, want %q", linked.AgentKit, test.wantKit)
+			}
+			want := []string{"docker.io/", "github.com/example/kits"}
+			if test.wantSource != "" {
+				want = []string{"docker.io/", test.wantSource, "github.com/example/kits"}
+			}
+			if !reflect.DeepEqual(linked.Trust.AllowedSources, want) || linked.Trust.AllowLocalKits != test.wantLocal {
+				t.Fatalf("trust = %#v, want sources %#v and local %v", linked.Trust, want, test.wantLocal)
+			}
+		})
+	}
+}
+
+func TestLinkRejectsUnpinnedOrMalformedAgentKits(t *testing.T) {
+	for name, agent := range map[string]string{
+		"OCI without tag or digest": "ghcr.io/example/codex",
+		"OCI latest tag":            "docker.io/sbx/codex:latest",
+		"OCI without namespace":     "codex:1.0",
+		"Git without ref":           "git+https://github.com/example/agents.git#dir=codex",
+		"Git without fragment":      "git+https://github.com/example/agents.git",
+		"relative local path":       "./kits/codex",
+		"unclean local path":        "/opt/kits/../codex",
+	} {
+		t.Run(name, func(t *testing.T) {
+			configuration := testConfiguration()
+			configuration.Sandbox.Agent = agent
+			_, err := Link(configuration)
+			if err == nil || !strings.Contains(err.Error(), "sandbox.agent") {
+				t.Fatalf("Link() error = %v, want a sandbox.agent error", err)
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@
 package sbx
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -232,7 +233,7 @@ func (c Client) runEnvironmentCommand(
 	if err != nil {
 		return sandboxport.UnrenderedError{Err: err}
 	}
-	record, err := c.environmentRecord(environment, use)
+	record, err := c.environmentRecord(ctx, executable, trust, environment, use)
 	if err != nil {
 		return sandboxport.UnrenderedError{Err: err}
 	}
@@ -243,8 +244,15 @@ func (c Client) runEnvironmentCommand(
 }
 
 // environmentRecord returns the record for an environment command, writing it
-// unless the command reuses an existing record for the same sandbox.
-func (c Client) environmentRecord(environment sandboxport.Environment, use recordUse) (environmentRecord, error) {
+// unless the command reuses an existing record for the same sandbox. Writing
+// resolves an agent kit to the name that the environment's agent field needs.
+func (c Client) environmentRecord(
+	ctx context.Context,
+	executable string,
+	trust map[string]string,
+	environment sandboxport.Environment,
+	use recordUse,
+) (environmentRecord, error) {
 	if use == reuseRecord {
 		record, err := c.readRecord(environment.Name, environment.Workspace)
 		if err == nil {
@@ -254,7 +262,42 @@ func (c Client) environmentRecord(environment sandboxport.Environment, use recor
 			return environmentRecord{}, err
 		}
 	}
+	if environment.AgentKit != "" {
+		name, err := c.agentKitName(ctx, executable, trust, environment.AgentKit)
+		if err != nil {
+			return environmentRecord{}, err
+		}
+		environment.Agent = name
+	}
 	return c.writeRecord(environment)
+}
+
+// agentKitName returns the name of the sandbox kit that supplies the agent.
+// An sbx 0.54 environment file lists such a kit under kits and names it in
+// its agent field; sbx rejects a kit reference in the agent field itself.
+func (c Client) agentKitName(ctx context.Context, executable string, trust map[string]string, reference string) (string, error) {
+	var stdout, stderr bytes.Buffer
+	err := c.Interactive.Run(ctx, InteractiveInvocation{
+		Executable:  executable,
+		Args:        []string{noInput, "kit", "inspect", reference, "--format", "json"},
+		Environment: trust,
+		Stdout:      &stdout,
+		Stderr:      &stderr,
+	})
+	if err != nil {
+		return "", capturedError(sandboxport.Output{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Err: err}, "inspect sandbox.agent kit %q", reference)
+	}
+	var kit struct {
+		Kind string `json:"kind"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(&stdout).Decode(&kit); err != nil {
+		return "", fmt.Errorf("decode sandbox.agent kit %q from `sbx kit inspect`: %w", reference, err)
+	}
+	if kit.Kind != "sandbox" || kit.Name == "" {
+		return "", fmt.Errorf("sandbox.agent kit %q is a %q kit named %q; it must be a named sandbox kit that supplies an agent", reference, kit.Kind, kit.Name)
+	}
+	return kit.Name, nil
 }
 
 // kitTrustEnvironment builds environment variables that configure trusted Docker kit sources and local-kit access.

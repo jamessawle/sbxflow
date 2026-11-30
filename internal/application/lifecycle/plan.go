@@ -56,10 +56,15 @@ func NewPlan(report configuration.Validation) (Plan, error) {
 	if workspace := report.Linked.Configuration.Sandbox.Workspace; workspace != nil && workspace.Mode == configuration.WorkspaceModeClone {
 		workspaceMode = sandboxport.WorkspaceModeClone
 	}
+	agent := report.Linked.Configuration.Sandbox.Agent
+	if report.Linked.AgentKit != "" {
+		agent = ""
+	}
 	return Plan{
 		Environment: sandboxport.Environment{
 			Name:           report.Linked.Configuration.Sandbox.Name,
-			Agent:          report.Linked.Configuration.Sandbox.Agent,
+			Agent:          agent,
+			AgentKit:       report.Linked.AgentKit,
 			Workspace:      filepath.Dir(report.Declaration),
 			WorkspaceMode:  workspaceMode,
 			Kits:           kits,

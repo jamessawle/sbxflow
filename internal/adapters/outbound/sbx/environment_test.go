@@ -330,9 +330,18 @@ type recordingInteractiveRunner struct {
 	invocations     []InteractiveInvocation
 	paths           []string
 	documents       [][]byte
+	// inspectOutput is written to stdout for `sbx kit inspect`, which is
+	// recorded separately in inspections.
+	inspectOutput string
+	inspections   []InteractiveInvocation
 }
 
 func (runner *recordingInteractiveRunner) Run(ctx context.Context, invocation InteractiveInvocation) error {
+	if len(invocation.Args) > 2 && invocation.Args[1] == "kit" && invocation.Args[2] == "inspect" {
+		runner.inspections = append(runner.inspections, invocation)
+		_, err := io.WriteString(invocation.Stdout, runner.inspectOutput)
+		return err
+	}
 	path := invocation.Args[environmentPathIndex(invocation.Args)]
 	document, err := os.ReadFile(path)
 	if err != nil {
@@ -410,4 +419,56 @@ type missingRunner struct{}
 func (missingRunner) LookPath(string) (string, error) { return "", errors.New("sbx not found") }
 func (missingRunner) Run(context.Context, string, ...string) Output {
 	return Output{}
+}
+
+func TestAgentKitIsRenderedAsTheSandboxKitAndItsName(t *testing.T) {
+	interactive := &recordingInteractiveRunner{inspectOutput: `{"schemaVersion":"3","kind":"sandbox","name":"codex"}` + "\n"}
+	client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
+	environment := sandboxport.Environment{
+		Name: "project", AgentKit: "docker.io/sbx/codex:0.172.0", Workspace: t.TempDir(),
+		Kits: []string{"docker.io/sbx/mise:2026.11.15-0"}, AllowedSources: []string{"docker.io/"},
+	}
+	if err := client.CreateSandbox(context.Background(), sandboxport.CreateRequest{Environment: environment}, sandboxport.Streams{}); err != nil {
+		t.Fatalf("CreateSandbox() error = %v", err)
+	}
+	if len(interactive.inspections) != 1 {
+		t.Fatalf("inspections = %d, want 1", len(interactive.inspections))
+	}
+	inspection := interactive.inspections[0]
+	wantArgs := []string{"--no-input", "kit", "inspect", "docker.io/sbx/codex:0.172.0", "--format", "json"}
+	if !reflect.DeepEqual(inspection.Args, wantArgs) || inspection.Environment[allowedSourcesEnvironment] != `["docker.io/"]` {
+		t.Fatalf("inspection = %#v, want %#v under kit trust", inspection, wantArgs)
+	}
+	want := "agent: codex\n"
+	if !bytes.Contains(interactive.documents[0], []byte(want)) || !bytes.Contains(interactive.documents[0], []byte("kits:\n- docker.io/sbx/codex:0.172.0\n- docker.io/sbx/mise:2026.11.15-0\n")) {
+		t.Fatalf("document =\n%s\nwant the agent kit name and the kit listed first", interactive.documents[0])
+	}
+
+	// An existing sandbox reuses its record without resolving the kit again.
+	if err := client.RunSandbox(context.Background(), sandboxport.RunRequest{Environment: environment}, sandboxport.Streams{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(interactive.inspections) != 1 {
+		t.Fatalf("inspections = %d after run, want 1", len(interactive.inspections))
+	}
+}
+
+func TestAgentKitMustBeASandboxKit(t *testing.T) {
+	for name, output := range map[string]string{
+		"mixin":     `{"kind":"mixin","name":"mise"}`,
+		"no name":   `{"kind":"sandbox"}`,
+		"malformed": `not json`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			interactive := &recordingInteractiveRunner{inspectOutput: output}
+			client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
+			err := client.CreateSandbox(context.Background(), sandboxport.CreateRequest{Environment: sandboxport.Environment{
+				Name: "project", AgentKit: "docker.io/sbx/mise:2026.11.15-0", Workspace: t.TempDir(),
+			}}, sandboxport.Streams{})
+			var unrendered sandboxport.UnrenderedError
+			if !errors.As(err, &unrendered) || !strings.Contains(err.Error(), "sandbox.agent") || len(interactive.invocations) != 0 {
+				t.Fatalf("CreateSandbox() error = %T %v, env invocations = %d", err, err, len(interactive.invocations))
+			}
+		})
+	}
 }

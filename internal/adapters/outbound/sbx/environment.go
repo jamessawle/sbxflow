@@ -37,6 +37,16 @@ type cloneWorkspaceDocument struct {
 	Clone bool   `yaml:"clone"`
 }
 
+// kitReferences lists the kits of an environment, starting with the kit that
+// supplies the agent, if any.
+func kitReferences(environment sandboxport.Environment) []string {
+	kits := make([]string, 0, len(environment.Kits)+1)
+	if environment.AgentKit != "" {
+		kits = append(kits, environment.AgentKit)
+	}
+	return append(kits, environment.Kits...)
+}
+
 func fullEnvironmentDocument(environment sandboxport.Environment) environmentDocument {
 	workspace := any(environment.Workspace)
 	if environment.WorkspaceMode == sandboxport.WorkspaceModeClone {
@@ -47,7 +57,7 @@ func fullEnvironmentDocument(environment sandboxport.Environment) environmentDoc
 		Name:          environment.Name,
 		Agent:         environment.Agent,
 		Workspace:     workspace,
-		Kits:          append([]string(nil), environment.Kits...),
+		Kits:          kitReferences(environment),
 	}
 }
 

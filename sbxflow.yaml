@@ -2,7 +2,7 @@ version: 1
 
 sandbox:
   name: sbxflow
-  agent: codex
+  agent: docker.io/sbx/codex:0.172.0
 
   workspace:
     mode: clone
@@ -21,22 +21,19 @@ sandbox:
 
   kits:
     sources:
-      community:
-        type: git
-        repo: https://github.com/docker/sbx-kits-contrib.git
-        ref: v0.16.0
+      docker:
+        type: oci
+        base: docker.io/sbx
 
       sbx-kits:
         type: git
         repo: https://github.com/jamessawle/sbx-kits.git
-        ref: v2026.08.03
+        ref: v2026.11.01
 
     use:
-      - source: community
+      - source: docker
         kit: mise
-
-      - source: sbx-kits
-        kit: kits/harness/codex
+        version: 2026.11.15-0
 
       - source: sbx-kits
         kit: kits/mise/network-go
