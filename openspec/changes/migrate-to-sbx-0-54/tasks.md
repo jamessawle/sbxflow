@@ -15,25 +15,25 @@
 
 ## 2. Doctor
 
-- [ ] 2.1 Read the version from `sbx version --json` and pin `v0.54.0` to
+- [x] 2.1 Read the version from `sbx version --json` and pin `v0.54.0` to
       `<v0.55.0`.
-- [ ] 2.2 Invoke `sbx diagnose --format json`, accept envelope `1.1`, and
+- [x] 2.2 Invoke `sbx diagnose --format json`, accept envelope `1.1`, and
       exclude `global-network-policy` from the totals.
-- [ ] 2.3 Report `global-network-policy` as the advisory `network-policy`
+- [x] 2.3 Report `global-network-policy` as the advisory `network-policy`
       check, and remove the policy-listing query.
 
 ## 3. Adapter
 
-- [ ] 3.1 Decode the top-level array returned by `sbx ls --json`.
-- [ ] 3.2 Pass `--no-input` to captured and detached invocations.
-- [ ] 3.3 Use `sbx kit validate --offline`.
-- [ ] 3.4 Write stable, owner-only per-project environment records, and use
+- [x] 3.1 Decode the top-level array returned by `sbx ls --json`.
+- [x] 3.2 Pass `--no-input` to captured and detached invocations.
+- [x] 3.3 Use `sbx kit validate --offline`.
+- [x] 3.4 Write stable, owner-only per-project environment records, and use
       them for removal.
 
 ## 4. Declaration, Documentation, and Release
 
-- [ ] 4.1 Remove `gemini` from the `sandbox.agent` enumeration.
-- [ ] 4.2 Update the README for compatibility, environment records, and the
+- [x] 4.1 Remove `gemini` from the `sandbox.agent` enumeration.
+- [x] 4.2 Update the README for compatibility, environment records, and the
       upgrade path.
 - [ ] 4.3 Run `mise run validate` and smoke-test against `sbx` 0.54.1.
 - [ ] 4.4 File the follow-up issues listed in design.md after merge.

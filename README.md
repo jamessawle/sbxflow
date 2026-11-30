@@ -128,16 +128,23 @@ you also intend to remove a repository's declared sandbox and persisted state.
 
 ### `sbxflow doctor`
 
-Checks whether Docker Sandboxes is installed at a compatible version, summarizes Docker's diagnostics, and reports global network and kit-source policy posture. It does not read `sbxflow.yaml` or change the host configuration.
+Checks whether Docker Sandboxes is installed at a compatible version, summarizes Docker's diagnostics, and reports global network and kit-source policy posture. It does not read `sbxflow.yaml` or change the host configuration. The global network policy result comes from `sbx diagnose` and is advisory: it is never reported as more severe than a warning.
 
-sbxflow requires `sbx` 0.39.x: v0.39.0 or newer, but earlier than v0.40.0.
-The upper bound is deliberate while Docker's sandbox-environment interface is
-experimental. Pre-release builds such as `v0.39.0-rc.1` are rejected; build
-metadata such as `v0.39.0+build.7` is ignored.
+sbxflow requires `sbx` 0.54.x: v0.54.0 or newer, but earlier than v0.55.0.
+sbxflow supports exactly one Docker Sandboxes minor line so that it can rely on
+that release's experimental sandbox-environment interface. Pre-release builds
+such as `v0.54.0-rc.1` are rejected; build metadata such as `v0.54.0+build.7`
+is ignored.
+
+Upgrading from an sbxflow release that supported `sbx` 0.39.x: run
+`sbxflow destroy` for each repository before upgrading. Sandboxes created
+earlier have no environment record (see `sbxflow up`), so the new release
+cannot remove them; `destroy` and `up --recreate` report how to remove them
+with `sbx rm <name>` instead.
 
 ### `sbxflow validate`
 
-Finds the nearest `sbxflow.yaml`, validates its structure and semantics, derives the least-privilege kit-source settings, and validates selected local kits with Docker Sandboxes. Git and OCI references are checked offline; validation does not clone or pull them.
+Finds the nearest `sbxflow.yaml`, validates its structure and semantics, derives the least-privilege kit-source settings, and validates selected local kits offline with Docker Sandboxes, without requiring its daemon or a sign-in. Git and OCI references are checked offline; validation does not clone or pull them.
 
 ### `sbxflow up`
 
@@ -149,11 +156,19 @@ sbxflow up --recreate --force
 
 Validates the declaration, then creates and enters a missing sandbox or enters
 an existing one. The public configuration remains `sbxflow.yaml`; internally,
-sbxflow renders a private, short-lived Docker Sandbox environment file outside
-the workspace for each lifecycle operation. That generated file is an adapter
-detail, not additional repository configuration. An existing sandbox's
-workspace and kits are not inspected or reconciled when the declaration
-changes.
+sbxflow writes a Docker Sandbox environment record for each project directory
+to `sbxflow/environments/` in your user configuration directory (for example
+`~/Library/Application Support` on macOS or `~/.config` on Linux), never into
+the repository. The record is owner-only and is an adapter detail, not
+additional repository configuration.
+
+Docker Sandboxes asks you to approve an environment's plan the first time it is
+applied, and again whenever the generated environment changes. Because the
+record's path is stable, an approved plan stays approved across `up`
+invocations. Each worktree is a separate project directory with its own record
+and approval. sbxflow never approves a plan on your behalf; without a terminal,
+Docker Sandboxes fails instead of prompting. An existing sandbox's workspace
+and kits are not inspected or reconciled when the declaration changes.
 
 Use `--recreate` to replace an existing sandbox from the current declaration. Recreation permanently removes the sandbox's installed tools, Docker images, agent history, configuration changes, and other persisted state, including work stored only in a private clone. A running sandbox requires confirmation; a stopped sandbox does not. The repository's host workspace is not deleted. Workspace mode is creation-time configuration: ordinary `up` does not reconcile an existing sandbox after the declaration changes; recreate it to apply the current mode.
 
@@ -173,7 +188,9 @@ sbxflow destroy --force
 Permanently removes the exact declared sandbox and its persisted state,
 including work stored only inside the sandbox or its private clone. Docker owns
 the default confirmation; `--force` or `-f` skips it and permits removal during
-an active session. The repository's host workspace is not deleted.
+an active session. The repository's host workspace is not deleted. Removal uses
+the project's environment record and deletes it afterwards; a sandbox without a
+record is not removed, and the command reports how to remove it with `sbx rm`.
 
 ## Kit source trust
 
