@@ -42,3 +42,23 @@ successful removal.
 
 - **WHEN** the record location resolves inside the mounted workspace
 - **THEN** sbxflow refuses to write the record and reports the placement error
+
+### Requirement: Agent kits supply the sandbox agent
+
+When `sandbox.agent` is a kit reference, sbxflow SHALL resolve the kit through
+Docker Sandboxes when it creates the sandbox, SHALL require it to be a named
+sandbox kit, and SHALL declare it first among the environment's kits, with the
+environment's agent set to that kit's name. Commands for an existing sandbox
+SHALL NOT resolve the kit again.
+
+#### Scenario: Agent kit is a sandbox kit
+
+- **WHEN** `up` creates a sandbox whose agent is a sandbox kit reference
+- **THEN** the environment lists the kit before the selected kits
+- **AND** names the kit's agent in its agent field
+
+#### Scenario: Agent kit is not a sandbox kit
+
+- **WHEN** the agent reference resolves to a mixin or an unnamed kit
+- **THEN** `up` reports the invalid `sandbox.agent` kit
+- **AND** does not create a sandbox

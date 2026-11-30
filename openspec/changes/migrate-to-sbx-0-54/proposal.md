@@ -33,6 +33,12 @@ sbxflow's temporary env files and its name-only teardown.
 - **BREAKING**: `destroy` and `up --recreate` cannot remove an existing sandbox
   that has no sbxflow environment record, such as one created by an earlier
   sbxflow. They report how to remove it with `sbx rm`.
+- Let `sandbox.agent` be a pinned sandbox kit reference, such as
+  `docker.io/sbx/codex:0.172.0`, as well as a built-in name. This is how to
+  pin an agent version on 0.54, and it replaces the removed `harness/codex`
+  kit.
+- Move the repository and its examples to v3 kits (`docker.io/sbx/mise` and
+  `sbx-kits` v2026.11.01). 0.54 cannot mix v3 built-in agents with v1/v2 kits.
 - Keep sbxflow's own in-sandbox `hooks.initialize`, sandbox-scoped
   `network.allowedHosts`, and process-scoped kit-source trust. 0.54 has no
   native equivalent with the same semantics.
@@ -52,6 +58,8 @@ None.
   Docker's diagnostics and is always advisory.
 - `sandbox-lifecycle`: Generated environment records are stable per project
   and are used for teardown.
+- `configuration-validation`: `sandbox.agent` may be a pinned sandbox kit
+  reference.
 
 ## Impact
 
