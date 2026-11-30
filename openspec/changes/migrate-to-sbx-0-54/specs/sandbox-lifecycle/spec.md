@@ -64,7 +64,9 @@ When `sandbox.agent` is a kit reference, sbxflow SHALL resolve the kit through
 Docker Sandboxes when it creates the sandbox, SHALL require it to be a named
 sandbox kit, and SHALL declare it first among the environment's kits, with the
 environment's agent set to that kit's name. Commands for an existing sandbox
-SHALL NOT resolve the kit again.
+SHALL reuse its environment record and SHALL NOT resolve the kit again. When no
+record exists for that sandbox, the command SHALL resolve the kit once to write
+the record.
 
 #### Scenario: Agent kit is a sandbox kit
 

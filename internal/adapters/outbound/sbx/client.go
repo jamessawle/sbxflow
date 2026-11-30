@@ -215,8 +215,9 @@ const (
 // stable record under the kit trust variables. Creation writes the record
 // from the current environment. Commands for an existing sandbox reuse its
 // record, so the sandbox is neither reconciled nor described by a document
-// that Docker Sandboxes would no longer match on removal; they write one only
-// when none exists. The purpose names the operation in the lookup failure.
+// that Docker Sandboxes would no longer match on removal. When no record exists
+// they write one, which resolves an agent kit once. The purpose names the
+// operation in the lookup failure.
 func (c Client) runEnvironmentCommand(
 	ctx context.Context,
 	purpose string,

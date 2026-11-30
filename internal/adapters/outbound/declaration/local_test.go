@@ -108,3 +108,28 @@ func TestResolveLocalAgentKitOutsideTheRepository(t *testing.T) {
 		t.Fatalf("ResolveLocalKits() error = %v, want a sandbox.agent error", err)
 	}
 }
+
+func TestResolveAgentKitDoesNotReuseASourceNamedLikeTheAgentField(t *testing.T) {
+	repository := t.TempDir()
+	agents := t.TempDir()
+	for _, directory := range []string{filepath.Join(repository, "kits", "codex"), filepath.Join(agents, "codex")} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requests := []declarationport.LocalKitRequest{
+		{Index: 0, Source: "sandbox.agent", Root: "./kits", Kit: "codex"},
+		{Index: declarationport.AgentKitIndex, Source: "sandbox.agent", Root: agents, Kit: "codex"},
+	}
+	targets, err := ResolveLocalKits(filepath.Join(repository, Filename), requests)
+	if err != nil || len(targets) != 2 {
+		t.Fatalf("ResolveLocalKits() = %#v, %v", targets, err)
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(agents, "codex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if targets[1].Path != want {
+		t.Fatalf("agent kit path = %q, want %q", targets[1].Path, want)
+	}
+}

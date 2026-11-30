@@ -66,6 +66,7 @@ sandbox:
 		"ghcr.io/example/agents/codex@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		"git+https://github.com/example/agents.git#ref=v1&dir=codex",
 		"/opt/kits/codex",
+		"/opt/agent kits/codex",
 	} {
 		t.Run(agent, func(t *testing.T) {
 			document := strings.Replace(valid, "agent: codex", "agent: "+agent, 1)

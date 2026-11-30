@@ -239,6 +239,9 @@ func TestLinkRejectsAmbiguousAgentKits(t *testing.T) {
 		"agent kit also selected": {agent: "ghcr.io/example/image:v1", mutate: func(c *Configuration) {
 			c.Sandbox.Kits.Use = []Selection{{Source: "oci", Kit: "image", Version: "v1"}}
 		}},
+		"equivalent Git agent kit also selected": {agent: "git+https://github.com/example/kits.git#dir=./tooling&ref=v1", mutate: func(c *Configuration) {
+			c.Sandbox.Kits.Use = []Selection{{Source: "git", Kit: "tooling"}}
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			configuration := testConfiguration()

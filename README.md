@@ -45,9 +45,12 @@ sandbox:
 `codex`, or a pinned sandbox kit reference that supplies the agent. Docker
 publishes each agent as a versioned kit, so `docker.io/sbx/codex:0.172.0` pins
 the Codex release, whereas `codex` follows Docker's current default. A
-reference can be an OCI reference with a tag other than `latest` or a
-`sha256` digest, a `git+https://` or `git+ssh://` reference with a `#ref=`
-fragment, or a clean absolute POSIX path. Its source is trusted in the same way
+reference can be an OCI reference that includes its registry host (write
+`docker.io/sbx/codex:0.172.0`, not `sbx/codex:0.172.0`) with a tag other than
+`latest` or a `sha256` digest, a `git+https://` or `git+ssh://` reference with
+a `#ref=` fragment, or a clean absolute POSIX path. Tags and branch refs select
+a version but can be moved; use an OCI digest or a Git commit when the kit
+content must be reproducible. Its source is trusted in the same way
 as a selected kit's source, and a local agent kit is validated like a local kit
 selection. Do not also select the agent kit in `kits.use`.
 

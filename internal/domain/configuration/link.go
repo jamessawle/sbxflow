@@ -63,7 +63,7 @@ func Link(configuration Configuration) (LinkedConfiguration, error) {
 		if err != nil {
 			return LinkedConfiguration{}, err
 		}
-		if agentKit != "" && item.RemoteReference == agentKit {
+		if agentKit != "" && selectsAgentKit(agentKit, item) {
 			return LinkedConfiguration{}, fmt.Errorf("sandbox.agent kit %q is also selected by sandbox.kits.use[%d]; select it only as the agent", agentKit, index)
 		}
 		updateTrust(&linked.Trust, seenPrefixes, item)
@@ -98,6 +98,31 @@ func linkAgent(agent string) (string, LinkedSelection, error) {
 	default:
 		return "", LinkedSelection{}, nil
 	}
+}
+
+// selectsAgentKit reports whether a kit selection names the agent kit. Git
+// references are compared by repository, ref, and cleaned directory, because
+// the same kit can be written with its fragment parameters in either order.
+func selectsAgentKit(agentKit string, item LinkedSelection) bool {
+	if item.RemoteReference == agentKit {
+		return true
+	}
+	if item.Source.Type != SourceGit || !strings.HasPrefix(agentKit, "git+") {
+		return false
+	}
+	repository, fragment, _ := strings.Cut(strings.TrimPrefix(agentKit, "git+"), "#")
+	values, err := url.ParseQuery(fragment)
+	if err != nil {
+		return false
+	}
+	host, repositoryPath, err := splitGitRepository(repository)
+	if err != nil {
+		return false
+	}
+	directory := strings.Trim(path.Clean("/"+values.Get("dir")), "/")
+	return host+"/"+repositoryPath == item.TrustPrefix &&
+		values.Get("ref") == item.Source.Ref &&
+		directory == strings.Trim(path.Clean("/"+item.Selection.Kit), "/")
 }
 
 // gitAgentTrust returns the trusted repository prefix of a pinned

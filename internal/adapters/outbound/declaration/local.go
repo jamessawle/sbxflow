@@ -18,14 +18,17 @@ func ResolveLocalKits(declarationPath string, requests []declarationport.LocalKi
 	targets := make([]declarationport.LocalKit, 0, len(requests))
 
 	for _, request := range requests {
-		root, ok := canonicalRoots[request.Source]
+		// Key by source and root, so the agent kit request cannot reuse a
+		// source that happens to share its name.
+		rootKey := request.Source + "\x00" + request.Root
+		root, ok := canonicalRoots[rootKey]
 		if !ok {
 			var err error
 			root, err = resolveLocalRoot(declarationDirectory, request.Source, request.Root)
 			if err != nil {
 				return nil, err
 			}
-			canonicalRoots[request.Source] = root
+			canonicalRoots[rootKey] = root
 		}
 
 		kit := request.Kit
