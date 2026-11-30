@@ -87,10 +87,10 @@ dependency direction is introduced.
 4. **Never pass `--force` to `env create` or `env run`.** Docker's plan
    approval is shown on the user's terminal, and the answer is recorded as
    consent.
-5. **Use a stable env-file path per project.** The adapter writes the
-   generated document to
+5. **Use a stable env-file path per project and sandbox.** The adapter writes
+   the generated document to
    `<os.UserConfigDir()>/sbxflow/environments/<sha256 of the canonical project
-directory>/sbxenv.yaml`. On macOS that is `~/Library/Application Support/…`,
+directory and the sandbox name>/sbxenv.yaml`. On macOS that is `~/Library/Application Support/…`,
    and on Linux it is `$XDG_CONFIG_HOME` or `~/.config`. The directory is
    owner-only, and the file is mode 0600. Creation rewrites the file
    atomically from the current declaration. Run and exec reuse the record of
@@ -107,6 +107,16 @@ directory>/sbxenv.yaml`. On macOS that is `~/Library/Application Support/…`,
    or outside sbxflow), `destroy` and recreation fail with guidance to remove
    it with `sbx rm <name>`, instead of guessing at a matching document.
    Removal also refuses a record whose name differs from the declared name.
+
+   Keying by sandbox name as well as project means that commands for
+   different sandboxes never share a document. A `destroy` of sandbox A
+   therefore cannot read a document that a concurrent `up` has just rewritten
+   for sandbox B (CodeRabbit review). sbxflow takes no cross-process lock: two
+   commands for the same sandbox can still race, but they target the same
+   sandbox. Renaming `sandbox.name` selects a new record, so the renamed
+   sandbox needs a fresh approval. The old sandbox and its record remain
+   until the sandbox is removed, by `sbxflow destroy` before the rename or by
+   `sbx rm` after it; pruning orphaned records is a follow-up.
 
 6. **`sandbox.agent` accepts a pinned sandbox kit reference** as well as a
    built-in name. This is the platform's own way to pin an agent version, and

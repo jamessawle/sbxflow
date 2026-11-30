@@ -174,7 +174,7 @@ sbxflow up --recreate --force
 Validates the declaration, then creates and enters a missing sandbox or enters
 an existing one. The public configuration remains `sbxflow.yaml`; internally,
 sbxflow writes a Docker Sandbox environment record for each project directory
-to `sbxflow/environments/` in your user configuration directory (for example
+and sandbox name to `sbxflow/environments/` in your user configuration directory (for example
 `~/Library/Application Support` on macOS or `~/.config` on Linux), never into
 the repository. The record is owner-only and is an adapter detail, not
 additional repository configuration.
@@ -183,7 +183,10 @@ Docker Sandboxes asks you to approve an environment's plan the first time it is
 applied, and again whenever the generated environment changes. Because the
 record's path is stable, an approved plan stays approved across `up`
 invocations. Each worktree is a separate project directory with its own record
-and approval. sbxflow never approves a plan on your behalf; without a terminal,
+and approval. Renaming `sandbox.name` selects a new record, so the renamed
+sandbox needs a fresh approval; run `sbxflow destroy` before renaming, because
+afterwards sbxflow no longer targets the old sandbox, which must then be
+removed with `sbx rm <old-name>`. sbxflow never approves a plan on your behalf; without a terminal,
 Docker Sandboxes fails instead of prompting. An existing sandbox's workspace
 and kits are not inspected or reconciled when the declaration changes.
 

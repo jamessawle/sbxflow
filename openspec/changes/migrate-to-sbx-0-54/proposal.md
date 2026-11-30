@@ -57,6 +57,7 @@ None.
   version and accepts exactly one minor line. Network policy is reported from
   Docker's diagnostics and is always advisory.
 - `sandbox-lifecycle`: Generated environment records are stable per project
+  and sandbox
   and are used for teardown.
 - `configuration-validation`: `sandbox.agent` may be a pinned sandbox kit
   reference.

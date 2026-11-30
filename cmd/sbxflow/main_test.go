@@ -961,7 +961,7 @@ func seedEnvironmentRecord(t *testing.T, repository, name string) (string, strin
 	if err != nil {
 		t.Fatalf("canonicalize repository: %v", err)
 	}
-	digest := sha256.Sum256([]byte(workspace))
+	digest := sha256.Sum256([]byte(workspace + "\x00" + name))
 	directory := filepath.Join(configuration, "sbxflow", "environments", hex.EncodeToString(digest[:]))
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatalf("create record directory: %v", err)

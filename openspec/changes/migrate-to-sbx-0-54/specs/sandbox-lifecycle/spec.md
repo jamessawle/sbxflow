@@ -1,9 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: Environment records are stable per project
+### Requirement: Environment records are stable per project and sandbox
 
 sbxflow SHALL write the Docker Sandboxes environment document that it
-generates to one stable, owner-only location per project directory. The
+generates to one stable, owner-only location per project directory and
+sandbox name, so that commands for one sandbox never read another sandbox's
+document. The
 location SHALL be in the user's configuration directory, outside the
 repository and every mounted workspace, so that Docker Sandboxes' recorded plan
 approval persists across lifecycle commands. Teardown SHALL remove a sandbox
@@ -16,6 +18,19 @@ successful removal.
   already approved and whose generated document is unchanged
 - **THEN** sbxflow passes Docker Sandboxes the same environment file path
 - **AND** Docker Sandboxes does not ask for approval again
+
+#### Scenario: Sandboxes in one project have separate records
+
+- **WHEN** environment records exist for two sandbox names in one project
+  directory
+- **THEN** removing one sandbox uses only that sandbox's record
+- **AND** the other sandbox's record is unchanged
+
+#### Scenario: Renamed sandbox needs a fresh approval
+
+- **WHEN** a user renames `sandbox.name` and runs `up`
+- **THEN** sbxflow uses a new record for the new name
+- **AND** Docker Sandboxes asks for approval of that record
 
 #### Scenario: Worktrees have separate records
 

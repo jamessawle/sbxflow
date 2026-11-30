@@ -70,10 +70,11 @@ type environmentRecord struct {
 	directory string
 }
 
-// recordFor returns the record location for a workspace without creating it.
-// The location is keyed by the canonical workspace path, so each checkout or
-// worktree has its own record and approval.
-func (c Client) recordFor(workspace string) (environmentRecord, error) {
+// recordFor returns the record location for one sandbox of a workspace without
+// creating it. The location is keyed by the canonical workspace path and the
+// sandbox name, so each checkout or worktree has its own record and approval,
+// and commands for one sandbox never read another sandbox's document.
+func (c Client) recordFor(workspace, name string) (environmentRecord, error) {
 	root := c.StateDirectory
 	if root == "" {
 		configuration, err := os.UserConfigDir()
@@ -86,7 +87,7 @@ func (c Client) recordFor(workspace string) (environmentRecord, error) {
 	if err != nil {
 		return environmentRecord{}, fmt.Errorf("canonicalize workspace %q: %w", workspace, err)
 	}
-	digest := sha256.Sum256([]byte(canonical))
+	digest := sha256.Sum256([]byte(canonical + "\x00" + name))
 	directory := filepath.Join(root, hex.EncodeToString(digest[:]))
 	return environmentRecord{directory: directory, path: filepath.Join(directory, recordFilename)}, nil
 }
@@ -94,7 +95,7 @@ func (c Client) recordFor(workspace string) (environmentRecord, error) {
 // writeRecord atomically replaces the project's environment record with the
 // current document, in an owner-only directory outside the mounted workspace.
 func (c Client) writeRecord(environment sandboxport.Environment) (environmentRecord, error) {
-	record, err := c.recordFor(environment.Workspace)
+	record, err := c.recordFor(environment.Workspace, environment.Name)
 	if err != nil {
 		return environmentRecord{}, err
 	}
@@ -126,7 +127,7 @@ func (c Client) writeRecord(environment sandboxport.Environment) (environmentRec
 
 // readRecord returns the project's record when it describes the named sandbox.
 func (c Client) readRecord(name, workspace string) (environmentRecord, error) {
-	record, err := c.recordFor(workspace)
+	record, err := c.recordFor(workspace, name)
 	if err != nil {
 		return environmentRecord{}, err
 	}

@@ -472,3 +472,30 @@ func TestAgentKitMustBeASandboxKit(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordsAreKeyedBySandboxWithinAProject(t *testing.T) {
+	workspace := t.TempDir()
+	interactive := &recordingInteractiveRunner{}
+	client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
+	first, err := client.writeRecord(sandboxport.Environment{Name: "first", Agent: "codex", Workspace: workspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := client.writeRecord(sandboxport.Environment{Name: "second", Agent: "claude", Workspace: workspace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.path == second.path || first.directory == second.directory {
+		t.Fatalf("sandboxes in one project share record %q", first.path)
+	}
+
+	if err := client.RemoveSandbox(context.Background(), sandboxport.RemoveRequest{Name: "first", Workspace: workspace, Force: true}); err != nil {
+		t.Fatalf("RemoveSandbox() error = %v", err)
+	}
+	if interactive.paths[0] != first.path || !bytes.Contains(interactive.documents[0], []byte("name: first\nagent: codex\n")) {
+		t.Fatalf("removal used %q with\n%s\nwant the first sandbox's record", interactive.paths[0], interactive.documents[0])
+	}
+	if _, err := os.Stat(second.path); err != nil {
+		t.Fatalf("removing the first sandbox affected the second record: %v", err)
+	}
+}
