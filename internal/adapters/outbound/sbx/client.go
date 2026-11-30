@@ -23,9 +23,12 @@ type Streams = sandboxport.Streams
 // Client invokes Docker Sandboxes through injected captured and interactive
 // process runners.
 type Client struct {
-	Commands           Runner
-	Interactive        InteractiveRunner
-	TemporaryDirectory string
+	Commands    Runner
+	Interactive InteractiveRunner
+	// StateDirectory holds the per-project environment records. When empty,
+	// it is the sbxflow/environments directory in the user's configuration
+	// directory.
+	StateDirectory string
 }
 
 var (
@@ -196,8 +199,8 @@ func (c Client) ExecuteCommand(ctx context.Context, request CommandRequest, stre
 	)
 }
 
-// runEnvironmentCommand renders the environment to a manifest and runs one
-// interactive `sbx env` subcommand against it under the kit trust variables.
+// runEnvironmentCommand writes the environment to the project's stable record
+// and runs one `sbx env` subcommand against it under the kit trust variables.
 // The purpose names the operation in the executable lookup failure.
 func (c Client) runEnvironmentCommand(
 	ctx context.Context,
@@ -214,14 +217,14 @@ func (c Client) runEnvironmentCommand(
 	if err != nil {
 		return err
 	}
-	return withRenderedEnvironment(func() (renderedEnvironment, error) {
-		return c.renderEnvironment(environment)
-	}, func(path string) error {
-		invocation.Executable = executable
-		invocation.Args = arguments(path)
-		invocation.Environment = trust
-		return c.Interactive.Run(ctx, invocation)
-	})
+	record, err := c.writeRecord(environment)
+	if err != nil {
+		return sandboxport.UnstartedError{Err: err}
+	}
+	invocation.Executable = executable
+	invocation.Args = arguments(record.path)
+	invocation.Environment = trust
+	return c.Interactive.Run(ctx, invocation)
 }
 
 // kitTrustEnvironment builds environment variables that configure trusted Docker kit sources and local-kit access.
@@ -252,24 +255,29 @@ func (c Client) StopSandbox(ctx context.Context, name string, streams Streams) e
 }
 
 // RemoveSandbox removes a sandbox with Docker's confirmation safeguards unless
-// force is requested.
+// force is requested. It uses the project's environment record, because
+// Docker Sandboxes removes only the sandbox that a document describes by name,
+// agent, and workspace, and deletes the record once removal succeeds.
 func (c Client) RemoveSandbox(ctx context.Context, request RemoveRequest) error {
 	executable, err := c.Commands.LookPath("sbx")
 	if err != nil {
 		return fmt.Errorf("locate sbx for sandbox removal: %w", err)
 	}
-	return withRenderedEnvironment(func() (renderedEnvironment, error) {
-		return c.renderRemovalEnvironment(request.Name)
-	}, func(path string) error {
-		args := []string{"env", "rm", path}
-		if request.Force {
-			args = []string{"env", "rm", "--force", path}
-		}
-		return c.Interactive.Run(ctx, InteractiveInvocation{
-			Executable: executable, Args: args,
-			Stdin: request.Streams.In, Stdout: request.Streams.Out, Stderr: request.Streams.Err,
-		})
-	})
+	record, err := c.readRecord(request.Name, request.Workspace)
+	if err != nil {
+		return sandboxport.UnstartedError{Err: err}
+	}
+	args := []string{"env", "rm", record.path}
+	if request.Force {
+		args = []string{"env", "rm", "--force", record.path}
+	}
+	if err := c.Interactive.Run(ctx, InteractiveInvocation{
+		Executable: executable, Args: args,
+		Stdin: request.Streams.In, Stdout: request.Streams.Out, Stderr: request.Streams.Err,
+	}); err != nil {
+		return err
+	}
+	return record.remove()
 }
 
 func nonempty(values ...string) []string {

@@ -58,11 +58,22 @@ type CommandRequest struct {
 	Command     []string
 }
 
+// UnstartedError reports a failure that happened before Docker Sandboxes was
+// invoked, so no attached process has shown it to the user.
+type UnstartedError struct {
+	Err error
+}
+
+func (e UnstartedError) Error() string { return e.Err.Error() }
+func (e UnstartedError) Unwrap() error { return e.Err }
+
 // RemoveRequest contains the safeguards and streams for sandbox removal.
+// Workspace is the project directory whose environment identifies the sandbox.
 type RemoveRequest struct {
-	Name    string
-	Force   bool
-	Streams Streams
+	Name      string
+	Workspace string
+	Force     bool
+	Streams   Streams
 }
 
 // NetworkAllowRequest adds ordered resources to one sandbox-scoped local rule.

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"os/exec"
@@ -442,6 +444,13 @@ type executableUpFixture struct {
 	canonicalLocalKit, canonicalRepository, validationStatus string
 }
 
+// recordedHome seeds the environment record left by creating the fixture
+// sandbox, and returns the entry that selects its home.
+func (fixture executableUpFixture) recordedHome(t *testing.T) string {
+	home, _ := seedEnvironmentRecord(t, fixture.canonicalRepository, "executable-up")
+	return home
+}
+
 func (fixture executableUpFixture) malformedHooks(t *testing.T) {
 	declaration := filepath.Join(fixture.canonicalRepository, "sbxflow.yaml")
 	original, err := os.ReadFile(declaration)
@@ -579,7 +588,7 @@ func (fixture executableUpFixture) existingSandbox(t *testing.T) {
 			"PATH=" + fakeDirectory,
 			"SBX_TEST_LOG=" + logPath,
 			"SBX_TEST_ENV_LOG=" + environmentPath,
-			"SBX_TEST_EXISTING=executable-up",
+			"SBX_TEST_EXISTING=executable-up", fixture.recordedHome(t),
 			"SBX_TEST_RUN_EXIT=7",
 		},
 		"hello existing\n",
@@ -612,7 +621,7 @@ func (fixture executableUpFixture) recreateExisting(t *testing.T) {
 			"PATH=" + fixture.fakeDirectory,
 			"SBX_TEST_LOG=" + logPath,
 			"SBX_TEST_ENV_LOG=" + environmentPath,
-			"SBX_TEST_EXISTING=executable-up",
+			"SBX_TEST_EXISTING=executable-up", fixture.recordedHome(t),
 		},
 		logPath:    logPath,
 		input:      "hello replacement\n",
@@ -629,7 +638,7 @@ func (fixture executableUpFixture) confirmRunning(t *testing.T) {
 	environmentPath := filepath.Join(fakeDirectory, "running-approved-env.log")
 	stdout, stderr, exitCode := runBinaryInDirectoryWithInput(
 		t, binary, nested, []string{"up", "--recreate"},
-		[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", "SBX_TEST_STATUS=running"},
+		[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", fixture.recordedHome(t), "SBX_TEST_STATUS=running"},
 		"yes\nhello approved replacement\n",
 	)
 	if exitCode != 0 || !strings.Contains(stdout, "agent received: hello approved replacement") {
@@ -650,7 +659,7 @@ func (fixture executableUpFixture) forceRunning(t *testing.T) {
 	environmentPath := filepath.Join(fakeDirectory, "running-forced-env.log")
 	stdout, stderr, exitCode := runBinaryInDirectoryWithInput(
 		t, binary, nested, []string{"up", "--recreate", "--force"},
-		[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", "SBX_TEST_STATUS=running"},
+		[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", fixture.recordedHome(t), "SBX_TEST_STATUS=running"},
 		"hello forced replacement\n",
 	)
 	if exitCode != 0 || !strings.Contains(stdout, "agent received: hello forced replacement") {
@@ -699,7 +708,7 @@ func (fixture executableUpFixture) runEOFConfirmationCases(t *testing.T) {
 			environmentPath := filepath.Join(fakeDirectory, "running-eof-"+test.name+"-env.log")
 			_, stderr, exitCode := runBinaryInDirectoryWithInput(
 				t, binary, nested, []string{"up", "--recreate"},
-				[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", "SBX_TEST_STATUS=running"},
+				[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", fixture.recordedHome(t), "SBX_TEST_STATUS=running"},
 				test.input,
 			)
 			if (exitCode != 0) != (test.wantError != "") || !strings.Contains(stderr, test.wantError) {
@@ -728,7 +737,7 @@ func (fixture executableUpFixture) declineRunning(t *testing.T) {
 	environmentPath := filepath.Join(fakeDirectory, "running-declined-env.log")
 	_, stderr, exitCode := runBinaryInDirectoryWithInput(
 		t, binary, nested, []string{"up", "--recreate"},
-		[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", "SBX_TEST_STATUS=running"},
+		[]string{"PATH=" + fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_ENV_LOG=" + environmentPath, "SBX_TEST_EXISTING=executable-up", fixture.recordedHome(t), "SBX_TEST_STATUS=running"},
 		"no\n",
 	)
 	if exitCode == 0 || !strings.Contains(stderr, "recreation cancelled") {
@@ -896,14 +905,12 @@ case "$1 $2" in
       printf 'env rm <env>\n' >> "$SBX_TEST_LOG"
     fi
     name=
-    has_kits=false
     while IFS= read -r line; do
       case "$line" in
         name:\ *) name=${line#name: } ;;
-        kits:*) has_kits=true ;;
       esac
     done < "$environment_file"
-    if [ "$name" != "executable-destroy" ] || [ "$has_kits" = true ]; then
+    if [ "$name" != "executable-destroy" ]; then
       echo 'unexpected removal environment' >&2
       exit 8
     fi
@@ -927,23 +934,78 @@ esac
 		t.Fatalf("write fake sbx: %v", err)
 	}
 
-	destroyFixture := executableDestroyFixture{binary, nested, fakeDirectory}
+	destroyFixture := executableDestroyFixture{binary, nested, fakeDirectory, repository}
 	t.Run("confirmed removal forwards input output and failure", destroyFixture.confirmedRemoval)
 	t.Run("force forwards Docker force for only the declared target", destroyFixture.forcedRemoval)
 	t.Run("absent exact target is idempotent", destroyFixture.absentRemoval)
+	t.Run("existing sandbox without a record is reported", destroyFixture.unrecordedRemoval)
 }
 
-type executableDestroyFixture struct{ binary, nested, fakeDirectory string }
+type executableDestroyFixture struct{ binary, nested, fakeDirectory, repository string }
+
+// testHomeVariable is a pseudo environment entry that runBinaryInDirectoryWithInput
+// expands into the home and configuration directories of the binary.
+const testHomeVariable = "SBXFLOW_TEST_HOME"
+
+// seedEnvironmentRecord writes the environment record that `up` leaves for the
+// named sandbox in repository, in a new home directory. It returns the
+// environment entry that selects that home, and the record path.
+func seedEnvironmentRecord(t *testing.T, repository, name string) (string, string) {
+	t.Helper()
+	home := t.TempDir()
+	configuration := filepath.Join(home, "config")
+	if runtime.GOOS == "darwin" {
+		configuration = filepath.Join(home, "Library", "Application Support")
+	}
+	workspace, err := filepath.EvalSymlinks(repository)
+	if err != nil {
+		t.Fatalf("canonicalize repository: %v", err)
+	}
+	digest := sha256.Sum256([]byte(workspace))
+	directory := filepath.Join(configuration, "sbxflow", "environments", hex.EncodeToString(digest[:]))
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatalf("create record directory: %v", err)
+	}
+	record := filepath.Join(directory, "sbxenv.yaml")
+	document := "schemaVersion: \"1\"\nname: " + name + "\nagent: codex\nworkspace: " + workspace + "\n"
+	if err := os.WriteFile(record, []byte(document), 0o600); err != nil {
+		t.Fatalf("write record: %v", err)
+	}
+	return testHomeVariable + "=" + home, record
+}
+
+func (fixture executableDestroyFixture) unrecordedRemoval(t *testing.T) {
+	logPath := filepath.Join(fixture.fakeDirectory, "unrecorded-calls.log")
+	stdout, stderr, exitCode := runBinaryInDirectory(
+		t,
+		fixture.binary,
+		fixture.nested,
+		[]string{"destroy", "--force"},
+		[]string{"PATH=" + fixture.fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_EXISTING=executable-destroy"},
+	)
+	if exitCode == 0 || stdout != "" || !strings.Contains(stderr, "sbx rm executable-destroy") {
+		t.Fatalf("destroy exit = %d, stdout = %q, stderr = %q", exitCode, stdout, stderr)
+	}
+	calls, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read fake sbx calls: %v", err)
+	}
+	if got, want := string(calls), "--no-input ls --quiet\n"; got != want {
+		t.Fatalf("sbx calls = %q, want %q", got, want)
+	}
+}
 
 func (fixture executableDestroyFixture) confirmedRemoval(t *testing.T) {
 	binary, nested, fakeDirectory := fixture.binary, fixture.nested, fixture.fakeDirectory
 	logPath := filepath.Join(fakeDirectory, "confirmed-calls.log")
+	home, record := seedEnvironmentRecord(t, fixture.repository, "executable-destroy")
 	stdout, stderr, exitCode := runBinaryInDirectoryWithInput(
 		t,
 		binary,
 		nested,
 		[]string{"destroy"},
 		[]string{
+			home,
 			"PATH=" + fakeDirectory,
 			"SBX_TEST_LOG=" + logPath,
 			"SBX_TEST_EXISTING=other\nexecutable-destroy\nexecutable-destroy-extra",
@@ -961,6 +1023,9 @@ func (fixture executableDestroyFixture) confirmedRemoval(t *testing.T) {
 	if got, want := string(calls), "--no-input ls --quiet\nenv rm <env>\n"; got != want {
 		t.Fatalf("sbx calls = %q, want %q", got, want)
 	}
+	if _, err := os.Stat(record); err != nil {
+		t.Fatalf("record removed after failed removal: %v", err)
+	}
 }
 
 // forcedRemovalRun describes a `destroy` invocation that skips confirmation.
@@ -977,12 +1042,13 @@ type forcedRemovalRun struct {
 func (fixture executableDestroyFixture) assertForcedRemoval(t *testing.T, run forcedRemovalRun) {
 	t.Helper()
 	logPath := filepath.Join(fixture.fakeDirectory, run.logName)
+	home, record := seedEnvironmentRecord(t, fixture.repository, "executable-destroy")
 	stdout, stderr, exitCode := runBinaryInDirectory(
 		t,
 		fixture.binary,
 		fixture.nested,
 		run.args,
-		[]string{"PATH=" + fixture.fakeDirectory, "SBX_TEST_LOG=" + logPath, "SBX_TEST_EXISTING=" + run.existing},
+		append([]string{home}, "PATH="+fixture.fakeDirectory, "SBX_TEST_LOG="+logPath, "SBX_TEST_EXISTING="+run.existing),
 	)
 	if exitCode != 0 || stdout != run.wantStdout || stderr != "" {
 		t.Fatalf("%v exit = %d, stdout = %q, stderr = %q", run.args, exitCode, stdout, stderr)
@@ -993,6 +1059,10 @@ func (fixture executableDestroyFixture) assertForcedRemoval(t *testing.T, run fo
 	}
 	if got := string(calls); got != run.wantCalls {
 		t.Fatalf("sbx calls = %q, want %q", got, run.wantCalls)
+	}
+	_, err = os.Stat(record)
+	if removed := strings.Contains(run.wantCalls, "env rm"); removed != errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("record removed = %v, want %v (stat: %v)", !removed, removed, err)
 	}
 }
 
@@ -1036,8 +1106,18 @@ func runBinaryInDirectoryWithInput(t *testing.T, binary, directory string, args,
 	command.Stdin = strings.NewReader(input)
 	command.Stdout = &stdout
 	command.Stderr = &stderr
+	// Isolate the user configuration directory, where sbxflow keeps environment
+	// records. A testHomeVariable entry selects a home seeded by the test.
+	home := t.TempDir()
 	command.Env = append(os.Environ(), "TERM=dumb")
-	command.Env = append(command.Env, environment...)
+	for _, entry := range environment {
+		if value, ok := strings.CutPrefix(entry, testHomeVariable+"="); ok {
+			home = value
+			continue
+		}
+		command.Env = append(command.Env, entry)
+	}
+	command.Env = append(command.Env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"))
 
 	err := command.Run()
 	if err == nil {

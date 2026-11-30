@@ -16,7 +16,7 @@ func TestDownRunnerResolutionFailurePreventsDockerLookup(t *testing.T) {
 	commands := &fakeCommandRunner{}
 	runner := DownRunner{
 		Targets:   fakeTargetResolver{err: errors.New("no sbxflow.yaml found")},
-		Sandboxes: sbx.Client{Commands: commands, Interactive: &fakeInteractiveRunner{}},
+		Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: &fakeInteractiveRunner{}},
 	}
 	err := runner.Run(context.Background(), "/repo", Streams{})
 	if err == nil || commands.lookups != 0 || commands.runs != 0 {
@@ -28,7 +28,7 @@ func TestDownRunnerReportsExecutableLookupFailure(t *testing.T) {
 	want := errors.New("not installed")
 	runner := DownRunner{
 		Targets:   fakeTargetResolver{target: Target{Name: "project"}},
-		Sandboxes: sbx.Client{Commands: &fakeCommandRunner{pathErr: want}, Interactive: &fakeInteractiveRunner{}},
+		Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{pathErr: want}, Interactive: &fakeInteractiveRunner{}},
 	}
 	err := runner.Run(context.Background(), "/repo", Streams{})
 	if !errors.Is(err, want) || !strings.Contains(err.Error(), "locate sbx") {
@@ -42,7 +42,7 @@ func TestDownRunnerAbsentAndSimilarNamesAreNoOps(t *testing.T) {
 		interactive := &fakeInteractiveRunner{}
 		runner := DownRunner{
 			Targets:   fakeTargetResolver{target: Target{Name: "project"}},
-			Sandboxes: sbx.Client{Commands: commands, Interactive: interactive},
+			Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: interactive},
 		}
 		if err := runner.Run(context.Background(), "/repo", Streams{}); err != nil {
 			t.Fatalf("Run() error = %v for list output %q", err, output)
@@ -63,7 +63,7 @@ func TestDownRunnerStopsExactExistingSandboxWithAttachedOutput(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	runner := DownRunner{
 		Targets:   fakeTargetResolver{target: Target{Declaration: "/repo/sbxflow.yaml", Name: "project"}},
-		Sandboxes: sbx.Client{Commands: commands, Interactive: interactive},
+		Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: interactive},
 	}
 	ctx := context.WithValue(context.Background(), downContextKey{}, "preserved")
 	if err := runner.Run(ctx, "/repo/nested", Streams{In: strings.NewReader("unused"), Out: &stdout, Err: &stderr}); err != nil {
@@ -84,7 +84,7 @@ func TestDownRunnerAlreadyStoppedReliesOnSuccessfulDockerStop(t *testing.T) {
 	interactive := &fakeInteractiveRunner{}
 	runner := DownRunner{
 		Targets:   fakeTargetResolver{target: Target{Name: "project"}},
-		Sandboxes: sbx.Client{Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte("project\n")}}, Interactive: interactive},
+		Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte("project\n")}}, Interactive: interactive},
 	}
 	if err := runner.Run(context.Background(), "/repo", Streams{}); err != nil || interactive.calls != 1 {
 		t.Fatalf("Run() error = %v, stop calls = %d", err, interactive.calls)
@@ -112,7 +112,7 @@ func TestDownRunnerMarksAttachedStopFailureAsRendered(t *testing.T) {
 	want := errors.New("exit status 9")
 	runner := DownRunner{
 		Targets:   fakeTargetResolver{target: Target{Name: "project"}},
-		Sandboxes: sbx.Client{Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte("project\n")}}, Interactive: &fakeInteractiveRunner{err: want}},
+		Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte("project\n")}}, Interactive: &fakeInteractiveRunner{err: want}},
 	}
 	err := runner.Run(context.Background(), "/repo", Streams{Err: io.Discard})
 	var attached AttachedProcessError

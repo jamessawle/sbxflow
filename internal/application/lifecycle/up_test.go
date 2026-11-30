@@ -39,7 +39,7 @@ func TestInspectUsesExactMachineReadableState(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			commands := &fakeCommandRunner{output: sbx.Output{Stdout: []byte(test.output)}}
-			got, err := (sbx.Client{Commands: commands}).Inspect(context.Background(), "project")
+			got, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: commands}).Inspect(context.Background(), "project")
 			if err != nil || got != test.want {
 				t.Fatalf("Inspect() = %v, %v, want %v, nil", got, err, test.want)
 			}
@@ -73,7 +73,7 @@ func TestInspectRejectsInvalidResults(t *testing.T) {
 		{name: "unknown", output: []byte(`[{"name":"project","status":"starting"}]`), want: "unrecognized lifecycle state"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := (sbx.Client{Commands: &fakeCommandRunner{output: sbx.Output{Stdout: test.output}}}).Inspect(context.Background(), "project")
+			_, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{output: sbx.Output{Stdout: test.output}}}).Inspect(context.Background(), "project")
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("Inspect() error = %v, want %q", err, test.want)
 			}
@@ -84,7 +84,7 @@ func TestInspectRejectsInvalidResults(t *testing.T) {
 func TestInspectBoundsUnexpectedTrailingOutputError(t *testing.T) {
 	const privateListing = `[{"name":"private-project-at-/Users/example/secret","status":"running"}]`
 	trailing := strings.Repeat("unrecognized output ", 100)
-	_, err := (sbx.Client{Commands: &fakeCommandRunner{output: sbx.Output{Stdout: []byte(privateListing + trailing)}}}).Inspect(context.Background(), "project")
+	_, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{output: sbx.Output{Stdout: []byte(privateListing + trailing)}}}).Inspect(context.Background(), "project")
 	if err == nil || !strings.Contains(err.Error(), "unexpected trailing output") || !strings.Contains(err.Error(), "1999 bytes") {
 		t.Fatalf("Inspect() error = %v, want bounded trailing-output classification", err)
 	}
@@ -106,7 +106,7 @@ const dockerUpdateNotice = `
 
 func TestInspectReportsDockerDiagnostics(t *testing.T) {
 	commands := &fakeCommandRunner{output: sbx.Output{Stderr: []byte("daemon unavailable\n"), ExitCode: 7, Err: errors.New("exit 7")}}
-	_, err := (sbx.Client{Commands: commands}).Inspect(context.Background(), "project")
+	_, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: commands}).Inspect(context.Background(), "project")
 	if err == nil || !strings.Contains(err.Error(), "sbx ls --json") || !strings.Contains(err.Error(), "daemon unavailable") {
 		t.Fatalf("Inspect() error = %v", err)
 	}
@@ -117,7 +117,7 @@ func TestRunnerValidationGatesLifecycleLookup(t *testing.T) {
 	var stderr bytes.Buffer
 	runner := UpRunner{
 		Validation: fakeValidator{report: configuration.Validation{Warnings: []string{"workspace mode is omitted"}, Errors: []error{errors.New("invalid")}}},
-		Sandboxes:  sbx.Client{Commands: commands, Interactive: &fakeInteractiveRunner{}},
+		Sandboxes:  sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: &fakeInteractiveRunner{}},
 	}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: &stderr})
 	if !errors.Is(err, ErrValidationFailed) || commands.lookups != 0 || commands.runs != 0 {
@@ -142,7 +142,7 @@ func TestRunnerReportsWarningsBeforeLifecycleLookup(t *testing.T) {
 			}
 		},
 	}
-	runner := UpRunner{Validation: fakeValidator{report: report}, Sandboxes: sbx.Client{Commands: commands, Interactive: &fakeInteractiveRunner{}}}
+	runner := UpRunner{Validation: fakeValidator{report: report}, Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: &fakeInteractiveRunner{}}}
 	if _, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: &stderr}); err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -161,7 +161,7 @@ func TestRunnerReportsValidationSuccessBeforeLifecycleLookup(t *testing.T) {
 	}
 	runner := UpRunner{
 		Validation: fakeValidator{report: validReport()},
-		Sandboxes:  sbx.Client{Commands: commands, Interactive: &fakeInteractiveRunner{}},
+		Sandboxes:  sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: &fakeInteractiveRunner{}},
 	}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: &stderr})
 	if err != nil {
@@ -175,7 +175,7 @@ func TestRunnerReportsValidationSuccessBeforeLifecycleLookup(t *testing.T) {
 func TestRunnerLookupFailureDoesNotRunAgent(t *testing.T) {
 	interactive := &fakeInteractiveRunner{}
 	commands := &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Err: errors.New("lookup failed")}}
-	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{Commands: commands, Interactive: interactive}}
+	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: interactive}}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{})
 	if err == nil || interactive.calls != 0 {
 		t.Fatalf("Run() error = %v, interactive calls = %d", err, interactive.calls)
@@ -211,7 +211,7 @@ func assertRunnerInvocations(t *testing.T, listOutput string, wantOps []string) 
 	interactive := &fakeInteractiveRunner{}
 	var stdout, stderr bytes.Buffer
 	stdin := strings.NewReader("input")
-	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{Commands: commands, Interactive: interactive}}
+	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: interactive}}
 	_, err := runner.Run(context.Background(), "/repo/nested", UpOptions{}, Streams{In: stdin, Out: &stdout, Err: &stderr})
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
@@ -228,8 +228,11 @@ func assertInvocationArguments(t *testing.T, invocations []sbx.InteractiveInvoca
 			t.Fatalf("args = %#v, want env operation and explicit file", invocation.Args)
 		}
 		got = append(got, invocation.Args[1])
-		if _, err := os.Stat(invocation.Args[2]); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("temporary environment still exists or stat failed: %v", err)
+		if invocation.Args[2] != invocations[0].Args[2] {
+			t.Fatalf("environment file = %q, want the stable record %q", invocation.Args[2], invocations[0].Args[2])
+		}
+		if _, err := os.Stat(invocation.Args[2]); err != nil {
+			t.Fatalf("environment record was not kept: %v", err)
 		}
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -285,8 +288,9 @@ func TestRunnerRecreatesExactExistingSandboxBeforeCreatingFromPlan(t *testing.T)
 		t.Fatalf("calls = %#v, want lookup, removal, creation, then attachment", sandboxes.calls)
 	}
 	wantRemove := sandboxport.RemoveRequest{
-		Name:  "project",
-		Force: true,
+		Name:      "project",
+		Workspace: "/repo",
+		Force:     true,
 		Streams: sandboxport.Streams{
 			In: stdin, Out: &stdout, Err: &stderr,
 		},
@@ -447,7 +451,7 @@ func TestRunnerMarksAttachedProcessFailureAsRendered(t *testing.T) {
 	interactive := &fakeInteractiveRunner{err: errors.New("exit 9")}
 	runner := UpRunner{
 		Validation: fakeValidator{report: validReport()},
-		Sandboxes:  sbx.Client{Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte(`[]`)}}, Interactive: interactive},
+		Sandboxes:  sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte(`[]`)}}, Interactive: interactive},
 	}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: io.Discard})
 	var attached AttachedProcessError

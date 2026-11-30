@@ -100,12 +100,12 @@ func TestRecreationCleansThenReappliesNetwork(t *testing.T) {
 
 func TestRemovalDelegatesScopedResourceCleanupToEnvironmentRemoval(t *testing.T) {
 	sandboxes := &fakeUpSandboxes{removeErr: errors.New("remove failed")}
-	err := removeSandbox(context.Background(), sandboxes, "project", true, Streams{})
+	err := removeSandbox(context.Background(), sandboxes, "project", "/repo", true, Streams{})
 	if !errors.Is(err, sandboxes.removeErr) || !reflect.DeepEqual(sandboxes.calls, []string{"remove project"}) {
 		t.Fatalf("removeSandbox() = %v, calls %#v", err, sandboxes.calls)
 	}
 	sandboxes = &fakeUpSandboxes{}
-	err = removeSandbox(context.Background(), sandboxes, "project", true, Streams{})
+	err = removeSandbox(context.Background(), sandboxes, "project", "/repo", true, Streams{})
 	if err != nil || !reflect.DeepEqual(sandboxes.calls, []string{"remove project"}) {
 		t.Fatalf("removeSandbox() = %v, calls %#v", err, sandboxes.calls)
 	}
@@ -117,7 +117,7 @@ func TestIncompleteNetworkCleanupIsReportedAsAFailedRemoval(t *testing.T) {
 	dockerErr := errors.New("removed sandbox but could not remove network rule")
 	sandboxes := &fakeUpSandboxes{removeErr: dockerErr}
 
-	err := removeSandbox(context.Background(), sandboxes, "project", true, Streams{})
+	err := removeSandbox(context.Background(), sandboxes, "project", "/repo", true, Streams{})
 
 	var rendered AttachedProcessError
 	if !errors.As(err, &rendered) || !errors.Is(err, dockerErr) {
@@ -125,5 +125,14 @@ func TestIncompleteNetworkCleanupIsReportedAsAFailedRemoval(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "network rule") {
 		t.Fatalf("removeSandbox() error = %q, want the Docker cleanup diagnostic", err)
+	}
+}
+
+func TestRemovalFailureBeforeDockerRunsIsNotMarkedRendered(t *testing.T) {
+	refused := sandboxport.UnstartedError{Err: errors.New("no sbxflow environment record")}
+	err := removeSandbox(context.Background(), &fakeUpSandboxes{removeErr: refused}, "project", "/repo", true, Streams{})
+	var rendered AttachedProcessError
+	if errors.As(err, &rendered) || !errors.Is(err, refused.Err) {
+		t.Fatalf("removeSandbox() = %T %v, want the unrendered failure", err, err)
 	}
 }

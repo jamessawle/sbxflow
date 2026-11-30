@@ -14,10 +14,9 @@ import (
 	sandboxport "github.com/jamessawle/sbxflow/internal/ports/sandbox"
 )
 
-func TestRenderEnvironmentWritesOrderedPrivateDocumentOutsideWorkspace(t *testing.T) {
+func TestWriteRecordIsStablePrivateAndOutsideWorkspace(t *testing.T) {
 	workspace := t.TempDir()
-	temporaryRoot := t.TempDir()
-	client := Client{TemporaryDirectory: temporaryRoot}
+	client := Client{StateDirectory: t.TempDir()}
 	environment := sandboxport.Environment{
 		Name:      "project",
 		Agent:     "codex",
@@ -25,88 +24,105 @@ func TestRenderEnvironmentWritesOrderedPrivateDocumentOutsideWorkspace(t *testin
 		Kits:      []string{"git+https://example.test/kits.git#ref=v1&dir=one", "/local kit"},
 	}
 
-	rendered, err := client.renderEnvironment(environment)
+	first, err := client.writeRecord(environment)
 	if err != nil {
-		t.Fatalf("renderEnvironment() error = %v", err)
+		t.Fatalf("writeRecord() error = %v", err)
 	}
-	t.Cleanup(func() { _ = rendered.cleanup() })
+	environment.Kits = environment.Kits[:1]
+	second, err := client.writeRecord(environment)
+	if err != nil {
+		t.Fatalf("second writeRecord() error = %v", err)
+	}
+	if first != second {
+		t.Fatalf("record paths differ for one workspace: %q and %q", first, second)
+	}
 
-	data, err := os.ReadFile(rendered.path)
+	data, err := os.ReadFile(second.path)
 	if err != nil {
-		t.Fatalf("read environment: %v", err)
+		t.Fatalf("read record: %v", err)
 	}
-	want := "schemaVersion: \"1\"\nname: project\nagent: codex\nworkspace: " + workspace + "\nkits:\n- \"git+https://example.test/kits.git#ref=v1&dir=one\"\n- /local kit\n"
+	want := "schemaVersion: \"1\"\nname: project\nagent: codex\nworkspace: " + workspace + "\nkits:\n- \"git+https://example.test/kits.git#ref=v1&dir=one\"\n"
 	if string(data) != want {
-		t.Fatalf("environment document =\n%s\nwant:\n%s", data, want)
+		t.Fatalf("record =\n%s\nwant the latest document:\n%s", data, want)
 	}
-	assertOwnerOnly(t, rendered.directory, 0o700)
-	assertOwnerOnly(t, rendered.path, 0o600)
-	inside, err := pathWithin(workspace, rendered.path)
+	assertOwnerOnly(t, second.directory, 0o700)
+	assertOwnerOnly(t, second.path, 0o600)
+	entries, err := os.ReadDir(second.directory)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("record directory entries = %v, %v, want only the record", entries, err)
+	}
+	inside, err := pathWithin(workspace, second.path)
 	if err != nil || inside {
-		t.Fatalf("environment path within workspace = %v, %v", inside, err)
+		t.Fatalf("record within workspace = %v, %v", inside, err)
 	}
 }
 
-func TestRenderEnvironmentWritesCloneWorkspaceObject(t *testing.T) {
+func TestWriteRecordSeparatesWorkspaces(t *testing.T) {
+	client := Client{StateDirectory: t.TempDir()}
+	first, err := client.writeRecord(sandboxport.Environment{Name: "project", Agent: "codex", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := client.writeRecord(sandboxport.Environment{Name: "project", Agent: "codex", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.path == second.path {
+		t.Fatalf("separate workspaces share record %q", first.path)
+	}
+}
+
+func TestWriteRecordWritesCloneWorkspaceObject(t *testing.T) {
 	workspace := t.TempDir()
-	rendered, err := (Client{TemporaryDirectory: t.TempDir()}).renderEnvironment(sandboxport.Environment{
+	record, err := (Client{StateDirectory: t.TempDir()}).writeRecord(sandboxport.Environment{
 		Name: "project", Agent: "codex", Workspace: workspace, WorkspaceMode: sandboxport.WorkspaceModeClone,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = rendered.cleanup() })
-	data, err := os.ReadFile(rendered.path)
+	data, err := os.ReadFile(record.path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "schemaVersion: \"1\"\nname: project\nagent: codex\nworkspace:\n  path: " + workspace + "\n  clone: true\n"
 	if string(data) != want {
-		t.Fatalf("clone environment =\n%s\nwant:\n%s", data, want)
+		t.Fatalf("clone record =\n%s\nwant:\n%s", data, want)
 	}
 }
 
-func TestRenderRemovalEnvironmentContainsOnlyIdentityAndInertInputs(t *testing.T) {
-	rendered, err := (Client{TemporaryDirectory: t.TempDir()}).renderRemovalEnvironment("exact-name")
-	if err != nil {
-		t.Fatalf("renderRemovalEnvironment() error = %v", err)
-	}
-	t.Cleanup(func() { _ = rendered.cleanup() })
-
-	data, err := os.ReadFile(rendered.path)
-	if err != nil {
-		t.Fatalf("read removal environment: %v", err)
-	}
-	wantPrefix := "schemaVersion: \"1\"\nname: exact-name\nagent: shell\nworkspace: "
-	if !strings.HasPrefix(string(data), wantPrefix) || strings.Contains(string(data), "kits:") {
-		t.Fatalf("removal environment =\n%s\nwant identity-only document", data)
-	}
-	workspace := strings.TrimSpace(strings.TrimPrefix(string(data), wantPrefix))
-	if filepath.Dir(workspace) != rendered.directory || filepath.Base(workspace) != "workspace" {
-		t.Fatalf("removal workspace = %q, want private sibling of document", workspace)
-	}
-	assertOwnerOnly(t, workspace, 0o700)
-	inside, err := pathWithin(workspace, rendered.path)
-	if err != nil || inside {
-		t.Fatalf("removal document within inert workspace = %v, %v", inside, err)
-	}
-}
-
-func TestRenderEnvironmentRejectsTemporaryDirectoryWithinWorkspaceAndCleansIt(t *testing.T) {
+func TestWriteRecordRejectsLocationWithinWorkspace(t *testing.T) {
 	workspace := t.TempDir()
-	_, err := (Client{TemporaryDirectory: workspace}).renderEnvironment(sandboxport.Environment{
+	_, err := (Client{StateDirectory: workspace}).writeRecord(sandboxport.Environment{
 		Name: "project", Agent: "codex", Workspace: workspace,
 	})
 	if err == nil || !strings.Contains(err.Error(), "within mounted workspace") {
-		t.Fatalf("renderEnvironment() error = %v", err)
+		t.Fatalf("writeRecord() error = %v", err)
 	}
 	entries, readErr := os.ReadDir(workspace)
 	if readErr != nil || len(entries) != 0 {
-		t.Fatalf("workspace entries after rejected render = %#v, %v", entries, readErr)
+		t.Fatalf("workspace entries after rejected record = %#v, %v", entries, readErr)
 	}
 }
 
-func TestEnvironmentCommandsCleanTemporaryMaterialAfterEveryResult(t *testing.T) {
+func TestDefaultRecordLocationIsUserConfiguration(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	configuration, err := os.UserConfigDir()
+	if err != nil {
+		t.Skipf("no user configuration directory: %v", err)
+	}
+	record, err := (Client{}).writeRecord(sandboxport.Environment{Name: "project", Agent: "codex", Workspace: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(configuration, "sbxflow", "environments")
+	if filepath.Dir(record.directory) != root || filepath.Base(record.path) != "sbxenv.yaml" {
+		t.Fatalf("record = %q, want a per-project sbxenv.yaml under %q", record.path, root)
+	}
+}
+
+func TestEnvironmentCommandsKeepTheRecordAfterEveryResult(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		result    error
@@ -117,9 +133,8 @@ func TestEnvironmentCommandsCleanTemporaryMaterialAfterEveryResult(t *testing.T)
 		{name: "cancellation", cancelled: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			workspace := t.TempDir()
 			interactive := &recordingInteractiveRunner{result: test.result}
-			client := Client{Commands: fixedRunner{}, Interactive: interactive, TemporaryDirectory: t.TempDir()}
+			client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
 			ctx := context.Background()
 			if test.cancelled {
 				var cancel context.CancelFunc
@@ -128,7 +143,7 @@ func TestEnvironmentCommandsCleanTemporaryMaterialAfterEveryResult(t *testing.T)
 				interactive.useContextError = true
 			}
 			err := client.CreateSandbox(ctx, sandboxport.CreateRequest{Environment: sandboxport.Environment{
-				Name: "project", Agent: "codex", Workspace: workspace,
+				Name: "project", Agent: "codex", Workspace: t.TempDir(),
 			}}, sandboxport.Streams{})
 			if test.cancelled {
 				if !errors.Is(err, context.Canceled) {
@@ -137,8 +152,8 @@ func TestEnvironmentCommandsCleanTemporaryMaterialAfterEveryResult(t *testing.T)
 			} else if !errors.Is(err, test.result) {
 				t.Fatalf("CreateSandbox() error = %v, want %v", err, test.result)
 			}
-			if _, statErr := os.Stat(interactive.paths[0]); !errors.Is(statErr, os.ErrNotExist) {
-				t.Fatalf("temporary environment still exists or stat failed: %v", statErr)
+			if _, statErr := os.Stat(interactive.paths[0]); statErr != nil {
+				t.Fatalf("record was not kept for later approval and removal: %v", statErr)
 			}
 		})
 	}
@@ -147,7 +162,7 @@ func TestEnvironmentCommandsCleanTemporaryMaterialAfterEveryResult(t *testing.T)
 func TestEnvironmentCommandsUseExactArgumentsStreamsAndScopedTrust(t *testing.T) {
 	workspace := t.TempDir()
 	interactive := &recordingInteractiveRunner{}
-	client := Client{Commands: fixedRunner{}, Interactive: interactive, TemporaryDirectory: t.TempDir()}
+	client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
 	environment := sandboxport.Environment{
 		Name: "project", Agent: "codex", Workspace: workspace, Kits: []string{"first", "second"},
 		AllowedSources: []string{"docker.io/", "github.com/example/"}, AllowLocalKits: true,
@@ -166,7 +181,7 @@ func TestEnvironmentCommandsUseExactArgumentsStreamsAndScopedTrust(t *testing.T)
 	if err := client.ExecuteCommand(context.Background(), sandboxport.CommandRequest{Environment: environment, Command: command}, streams); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.RemoveSandbox(context.Background(), sandboxport.RemoveRequest{Name: "project", Force: true, Streams: streams}); err != nil {
+	if err := client.RemoveSandbox(context.Background(), sandboxport.RemoveRequest{Name: "project", Workspace: workspace, Force: true, Streams: streams}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,10 +189,60 @@ func TestEnvironmentCommandsUseExactArgumentsStreamsAndScopedTrust(t *testing.T)
 	assertScopedTrust(t, interactive)
 	assertStreams(t, interactive, stdin, &stdout, &stderr)
 	assertDocuments(t, interactive)
+	if _, err := os.Stat(interactive.paths[0]); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("record still exists after successful removal or stat failed: %v", err)
+	}
 }
 
-// assertArguments checks each recorded argument vector, with the rendered
-// environment path replaced by a placeholder.
+func TestRemoveSandboxKeepsRecordWhenRemovalFails(t *testing.T) {
+	workspace := t.TempDir()
+	interactive := &recordingInteractiveRunner{}
+	client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
+	if err := client.CreateSandbox(context.Background(), sandboxport.CreateRequest{Environment: sandboxport.Environment{
+		Name: "project", Agent: "codex", Workspace: workspace,
+	}}, sandboxport.Streams{}); err != nil {
+		t.Fatal(err)
+	}
+	interactive.result = errors.New("exit 1")
+	err := client.RemoveSandbox(context.Background(), sandboxport.RemoveRequest{Name: "project", Workspace: workspace})
+	if !errors.Is(err, interactive.result) {
+		t.Fatalf("RemoveSandbox() error = %v, want removal failure", err)
+	}
+	if _, statErr := os.Stat(interactive.paths[1]); statErr != nil {
+		t.Fatalf("record removed after failed removal: %v", statErr)
+	}
+}
+
+func TestRemoveSandboxRefusesWithoutMatchingRecord(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		record string
+	}{
+		{name: "missing"},
+		{name: "different sandbox", record: "other"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			workspace := t.TempDir()
+			interactive := &recordingInteractiveRunner{}
+			client := Client{Commands: fixedRunner{}, Interactive: interactive, StateDirectory: t.TempDir()}
+			if test.record != "" {
+				if _, err := client.writeRecord(sandboxport.Environment{Name: test.record, Agent: "codex", Workspace: workspace}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := client.RemoveSandbox(context.Background(), sandboxport.RemoveRequest{Name: "project", Workspace: workspace, Force: true})
+			if err == nil || !strings.Contains(err.Error(), "sbx rm project") {
+				t.Fatalf("RemoveSandbox() error = %v, want guidance to remove it with sbx rm", err)
+			}
+			if len(interactive.invocations) != 0 {
+				t.Fatalf("removal invoked sbx without a matching record: %#v", interactive.invocations)
+			}
+		})
+	}
+}
+
+// assertArguments checks each recorded argument vector, with the record path
+// replaced by a placeholder.
 func assertArguments(t *testing.T, interactive *recordingInteractiveRunner) {
 	t.Helper()
 	wantArgs := [][]string{
@@ -210,8 +275,8 @@ func assertScopedTrust(t *testing.T, interactive *recordingInteractiveRunner) {
 	}
 }
 
-// assertStreams checks stream attachment and that every rendered environment
-// was removed once its command returned.
+// assertStreams checks stream attachment and that every command used the same
+// stable record, so recorded approval applies to all of them.
 func assertStreams(t *testing.T, interactive *recordingInteractiveRunner, stdin io.Reader, stdout, stderr io.Writer) {
 	t.Helper()
 	if interactive.invocations[0].Stdin != stdin || interactive.invocations[1].Stdin != stdin || interactive.invocations[2].Stdin != nil || interactive.invocations[3].Stdin != stdin {
@@ -221,24 +286,23 @@ func assertStreams(t *testing.T, interactive *recordingInteractiveRunner, stdin 
 		if invocation.Stdout != stdout || invocation.Stderr != stderr {
 			t.Fatalf("invocation %d output streams = %#v", index, invocation)
 		}
-		if _, err := os.Stat(interactive.paths[index]); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("temporary path %d still exists or stat failed: %v", index, err)
+		if interactive.paths[index] != interactive.paths[0] {
+			t.Fatalf("invocation %d used %q, want the stable record %q", index, interactive.paths[index], interactive.paths[0])
 		}
 	}
 }
 
-// assertDocuments checks that the kit-consuming commands share one full
-// document and that removal renders an identity-only document.
+// assertDocuments checks that every command, including removal, uses the one
+// full document, which identifies the sandbox by name, agent, and workspace.
 func assertDocuments(t *testing.T, interactive *recordingInteractiveRunner) {
 	t.Helper()
 	if !bytes.Contains(interactive.documents[0], []byte("kits:\n- first\n- second\n")) {
-		t.Fatalf("full environment document lost kit order: %s", interactive.documents[0])
+		t.Fatalf("environment record lost kit order: %s", interactive.documents[0])
 	}
-	if !bytes.Equal(interactive.documents[0], interactive.documents[1]) || !bytes.Equal(interactive.documents[1], interactive.documents[2]) {
-		t.Fatalf("full environment documents differ: %q", interactive.documents[:3])
-	}
-	if bytes.Contains(interactive.documents[3], []byte("kits:")) || !bytes.Contains(interactive.documents[3], []byte("name: project\n")) {
-		t.Fatalf("removal document is not identity-only: %s", interactive.documents[3])
+	for index, document := range interactive.documents {
+		if !bytes.Equal(document, interactive.documents[0]) {
+			t.Fatalf("document %d differs from the record: %q", index, document)
+		}
 	}
 }
 
