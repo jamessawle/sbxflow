@@ -61,7 +61,7 @@ sandbox:
 
 	for _, agent := range []string{
 		"claude", "codex", "copilot", "cursor", "docker-agent",
-		"droid", "gemini", "kiro", "opencode", "shell",
+		"droid", "kiro", "opencode", "shell",
 	} {
 		t.Run(agent, func(t *testing.T) {
 			document := strings.Replace(valid, "agent: codex", "agent: "+agent, 1)
@@ -210,6 +210,7 @@ sandbox:
 		"unsupported version": {document: strings.Replace(valid, "version: 1", "version: 2", 1),
 			want: "version"},
 		"unsupported agent":          {document: strings.Replace(valid, "agent: codex", "agent: typo", 1), want: "/sandbox/agent"},
+		"retired gemini agent":       {document: strings.Replace(valid, "agent: codex", "agent: gemini", 1), want: "/sandbox/agent"},
 		"unknown root field":         {document: valid + "unknown: true\n", want: "additional properties"},
 		"empty workspace":            {document: strings.Replace(valid, "  kits:", "  workspace: {}\n  kits:", 1), want: "minProperties"},
 		"unknown workspace field":    {document: strings.Replace(valid, "  kits:", "  workspace:\n    unknown: true\n  kits:", 1), want: "unknown"},
