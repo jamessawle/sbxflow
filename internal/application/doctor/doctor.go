@@ -32,6 +32,10 @@ type Fact string
 const (
 	FactSbxExecutable Fact = "sbx executable"
 	FactSbxCompatible Fact = "compatible sbx version"
+	// FactNetworkPolicyStatus and FactNetworkPolicyMessage carry Docker's own
+	// global network policy diagnostic from the diagnostics check.
+	FactNetworkPolicyStatus  Fact = "global network policy diagnostic status"
+	FactNetworkPolicyMessage Fact = "global network policy diagnostic message"
 )
 
 // Result is the stable output of one diagnostic check.

@@ -100,18 +100,20 @@ func executableDoctorTest(t *testing.T, binary string) {
 	fakeDirectory := t.TempDir()
 	fakeSbx := filepath.Join(fakeDirectory, "sbx")
 	script := `#!/bin/sh
-case "$1" in
-  version)
-    echo 'sbx version: v0.39.0 fake'
+if [ "$1" != --no-input ]; then
+  echo 'doctor query without --no-input' >&2
+  exit 3
+fi
+shift
+case "$1 $2" in
+  "version --json")
+    echo '{"client":{"version":"v0.54.1","revision":"fake"},"server":{"state":"unavailable"}}'
     ;;
-  diagnose)
-    echo '{"version":"1.0","summary":{"pass":2,"warn":0,"fail":1,"skip":1}}'
+  "diagnose --format")
+    echo '{"version":"1.1","checks":[{"id":"daemon","status":"fail"},{"id":"global-network-policy","status":"skip","message":"Skipped: Daemon failed"}],"summary":{"pass":0,"warn":0,"fail":1,"skip":1}}'
     exit 1
     ;;
-  policy)
-    echo '{"rules":[]}'
-    ;;
-  settings)
+  "settings get")
     echo '{"key":"kit.allowedSources","value":["*"],"type":"json","source":"env"}'
     ;;
   *)

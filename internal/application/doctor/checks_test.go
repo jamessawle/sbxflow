@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -21,12 +23,17 @@ func TestCompatibilityCheck(t *testing.T) {
 		{name: "unavailable", lookupErr: errors.New("not found"), wantStatus: StatusFail, wantText: "not installed"},
 		{name: "unexecutable", lookupPath: "/fake/sbx", output: CommandOutput{ExitCode: -1, Err: errors.New("permission denied")}, wantStatus: StatusFail, wantText: "could not be determined"},
 		{name: "malformed", lookupPath: "/fake/sbx", output: successfulOutput("unexpected"), wantStatus: StatusFail, wantText: "unrecognized"},
-		{name: "below lower boundary", lookupPath: "/fake/sbx", output: successfulOutput("sbx version: v0.38.99 abc\n"), wantStatus: StatusFail, wantText: "unsupported"},
-		{name: "lower boundary", lookupPath: "/fake/sbx", output: successfulOutput("sbx version: v0.39.0 abc\n"), wantStatus: StatusPass, wantText: "compatible"},
-		{name: "upper supported", lookupPath: "/fake/sbx", output: successfulOutput("sbx version: v0.39.99 abc\n"), wantStatus: StatusPass, wantText: "compatible"},
-		{name: "exclusive upper boundary", lookupPath: "/fake/sbx", output: successfulOutput("sbx version: v0.40.0 abc\n"), wantStatus: StatusFail, wantText: "unsupported"},
-		{name: "pre-release at lower boundary", lookupPath: "/fake/sbx", output: successfulOutput("sbx version: v0.39.0-rc.1 abc\n"), wantStatus: StatusFail, wantText: "pre-release"},
-		{name: "build metadata is released", lookupPath: "/fake/sbx", output: successfulOutput("sbx version: v0.39.0+build.7 abc\n"), wantStatus: StatusPass, wantText: "compatible"},
+		{name: "human-readable line is not accepted", lookupPath: "/fake/sbx", output: successfulOutput("sbx version v0.54.1 abc\n"), wantStatus: StatusFail, wantText: "unrecognized"},
+		{name: "missing client version", lookupPath: "/fake/sbx", output: successfulOutput(`{"server":{"state":"running"}}`), wantStatus: StatusFail, wantText: "unrecognized"},
+		{name: "recorded 0.54.1 output", lookupPath: "/fake/sbx", output: successfulOutput(fixture(t, "version.json")), wantStatus: StatusPass, wantText: "sbx v0.54.1 is compatible"},
+		{name: "previous minor", lookupPath: "/fake/sbx", output: versionOutput("v0.53.9"), wantStatus: StatusFail, wantText: "unsupported"},
+		{name: "previously supported line", lookupPath: "/fake/sbx", output: versionOutput("v0.39.0"), wantStatus: StatusFail, wantText: "unsupported"},
+		{name: "lower boundary", lookupPath: "/fake/sbx", output: versionOutput("v0.54.0"), wantStatus: StatusPass, wantText: "compatible"},
+		{name: "upper supported", lookupPath: "/fake/sbx", output: versionOutput("v0.54.99"), wantStatus: StatusPass, wantText: "compatible"},
+		{name: "exclusive upper boundary", lookupPath: "/fake/sbx", output: versionOutput("v0.55.0"), wantStatus: StatusFail, wantText: "unsupported"},
+		{name: "pre-release at lower boundary", lookupPath: "/fake/sbx", output: versionOutput("v0.54.0-rc.1"), wantStatus: StatusFail, wantText: "pre-release"},
+		{name: "build metadata is released", lookupPath: "/fake/sbx", output: versionOutput("v0.54.0+build.7"), wantStatus: StatusPass, wantText: "compatible"},
+		{name: "trailing text is rejected", lookupPath: "/fake/sbx", output: versionOutput("v0.54.0 extra"), wantStatus: StatusFail, wantText: "unrecognized"},
 	}
 
 	for _, test := range tests {
@@ -43,6 +50,14 @@ func TestCompatibilityCheck(t *testing.T) {
 	}
 }
 
+func TestCompatibilityGuidanceNamesSupportedRange(t *testing.T) {
+	commands := &fakeCommandRunner{path: "/fake/sbx", outputs: []CommandOutput{successfulOutput("sbx version: v0.39.0\n")}}
+	result := compatibilityCheck{}.Run(context.Background(), Environment{Sandboxes: commands})
+	if !strings.Contains(result.Guidance, "v0.54.0 to <v0.55.0") {
+		t.Fatalf("guidance = %q, want the supported 0.54.x range", result.Guidance)
+	}
+}
+
 func TestDiagnosticsCheckSummaries(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -52,26 +67,36 @@ func TestDiagnosticsCheckSummaries(t *testing.T) {
 		wantText   string
 	}{
 		{
-			name:       "passing unknown fields ignored",
-			stdout:     `{"version":"1.0","unknown":true,"checks":[{"name":"private"}],"summary":{"pass":4,"warn":0,"fail":0,"skip":1,"future":9}}`,
-			wantStatus: StatusPass,
-			wantText:   "4 passed, 0 warned, 0 failed, 1 skipped",
-		},
-		{
-			name:       "warnings",
-			stdout:     `{"version":"1.0","summary":{"pass":3,"warn":1,"fail":0,"skip":0}}`,
+			name:       "recorded 0.54.1 output excludes network policy from totals",
+			stdout:     fixture(t, "diagnose.json"),
 			wantStatus: StatusWarn,
-			wantText:   "1 warned",
+			wantText:   "15 passed, 1 warned, 0 failed, 3 skipped",
 		},
 		{
-			name:       "valid summary despite diagnostic exit",
-			stdout:     `{"version":"1.0","summary":{"pass":2,"warn":0,"fail":1,"skip":1}}`,
+			name:       "recorded 0.54.1 output with stopped daemon",
+			stdout:     fixture(t, "diagnose-daemon-stopped.json"),
 			err:        errors.New("exit status 1"),
 			wantStatus: StatusFail,
-			wantText:   "1 failed",
+			wantText:   "11 passed, 1 warned, 1 failed, 6 skipped",
+		},
+		{
+			name:       "unknown fields ignored",
+			stdout:     `{"version":"1.1","unknown":true,"checks":[{"id":"private","status":"pass","future":1},{"id":"other","status":"skip"}],"summary":{"pass":1,"warn":0,"fail":0,"skip":1}}`,
+			wantStatus: StatusPass,
+			wantText:   "1 passed, 0 warned, 0 failed, 1 skipped",
+		},
+		{
+			name:       "failed network policy alone does not fail diagnostics",
+			stdout:     `{"version":"1.1","checks":[{"id":"daemon","status":"pass"},{"id":"global-network-policy","status":"fail"}],"summary":{"pass":1,"warn":0,"fail":1,"skip":0}}`,
+			err:        errors.New("exit status 1"),
+			wantStatus: StatusPass,
+			wantText:   "1 passed, 0 warned, 0 failed, 0 skipped",
 		},
 		{name: "malformed", stdout: `{`, wantStatus: StatusFail, wantText: "could not be summarized"},
-		{name: "unsupported envelope", stdout: `{"version":"2.0","summary":{"pass":1,"warn":0,"fail":0,"skip":0}}`, wantStatus: StatusFail, wantText: "could not be summarized"},
+		{name: "previous envelope", stdout: `{"version":"1.0","checks":[],"summary":{"pass":1,"warn":0,"fail":0,"skip":0}}`, wantStatus: StatusFail, wantText: "could not be summarized"},
+		{name: "missing checks", stdout: `{"version":"1.1","summary":{"pass":1,"warn":0,"fail":0,"skip":0}}`, wantStatus: StatusFail, wantText: "could not be summarized"},
+		{name: "unknown check status", stdout: `{"version":"1.1","checks":[{"id":"daemon","status":"broken"}]}`, wantStatus: StatusFail, wantText: "could not be summarized"},
+		{name: "check without id", stdout: `{"version":"1.1","checks":[{"status":"pass"}]}`, wantStatus: StatusFail, wantText: "could not be summarized"},
 	}
 
 	for _, test := range tests {
@@ -88,35 +113,43 @@ func TestDiagnosticsCheckSummaries(t *testing.T) {
 	}
 }
 
+func TestDiagnosticsCheckProvidesNetworkPolicyResult(t *testing.T) {
+	commands := &fakeCommandRunner{outputs: []CommandOutput{successfulOutput(fixture(t, "diagnose.json"))}}
+	result := diagnosticsCheck{}.Run(context.Background(), compatibleEnvironment(commands))
+	if result.Provides[FactNetworkPolicyStatus] != "pass" || result.Provides[FactNetworkPolicyMessage] != "initialized" {
+		t.Fatalf("provides = %#v, want the global network policy diagnostic", result.Provides)
+	}
+}
+
 func TestNetworkPolicyCheck(t *testing.T) {
 	tests := []struct {
 		name       string
-		output     CommandOutput
+		facts      map[Fact]string
 		wantStatus Status
 		wantText   string
 	}{
-		{name: "initialized local", output: successfulOutput(`{"rules":[{"policy_id":"local-policy","scope":"global","resource_type":"network","origin":"local","status":"active"}]}`), wantStatus: StatusPass, wantText: "initialized"},
-		{name: "deny-all has only global filesystem rules", output: successfulOutput(`{"rules":[{"policy_id":"local-policy","scope":"global","resource_type":"filesystem:read","origin":"local","status":"active"},{"policy_id":"local-policy","scope":"global","resource_type":"filesystem:write","origin":"local","status":"active"}]}`), wantStatus: StatusPass, wantText: "initialized"},
-		{name: "active organisation", output: successfulOutput(`{"rules":[{"policy_id":"managed-policy","scope":"global","resource_type":"filesystem:read","origin":"org","status":"active"}]}`), wantStatus: StatusPass, wantText: "organisation-managed"},
-		{name: "scoped organisation rule is not global", output: successfulOutput(`{"rules":[{"policy_id":"managed-policy","scope":"sandbox:example","resource_type":"network","origin":"org","status":"active"}]}`), wantStatus: StatusWarn, wantText: "not initialized"},
-		{name: "absent", output: successfulOutput(`{"rules":[]}`), wantStatus: StatusWarn, wantText: "not initialized"},
-		{name: "sandbox-only policies do not initialize global policy", output: successfulOutput(`{"rules":[{"policy_id":"sandbox-policy","scope":"sandbox:example","resource_type":"network","origin":"local","status":"active"}]}`), wantStatus: StatusWarn, wantText: "not initialized"},
-		{name: "inactive does not initialize", output: successfulOutput(`{"rules":[{"policy_id":"local-policy","scope":"global","resource_type":"network","origin":"local","status":"inactive"}]}`), wantStatus: StatusWarn, wantText: "not initialized"},
-		{name: "unavailable", output: CommandOutput{Err: errors.New("daemon unavailable")}, wantStatus: StatusWarn, wantText: "could not be inspected"},
-		{name: "malformed", output: successfulOutput(`{"policies":[]}`), wantStatus: StatusWarn, wantText: "could not be inspected"},
-		{name: "null rules", output: successfulOutput(`{"rules":null}`), wantStatus: StatusWarn, wantText: "could not be inspected"},
-		{name: "incomplete rule", output: successfulOutput(`{"rules":[{"scope":"global","resource_type":"network","origin":"local","status":"active"}]}`), wantStatus: StatusWarn, wantText: "could not be inspected"},
+		{name: "initialized", facts: policyFacts("pass", "initialized"), wantStatus: StatusPass, wantText: "global network policy: initialized"},
+		{name: "warning", facts: policyFacts("warn", "not initialized"), wantStatus: StatusWarn, wantText: "global network policy: not initialized"},
+		{name: "failure is at most a warning", facts: policyFacts("fail", "not initialized"), wantStatus: StatusWarn, wantText: "global network policy: not initialized"},
+		{name: "skipped", facts: policyFacts("skip", "Skipped: Daemon failed"), wantStatus: StatusWarn, wantText: "could not be checked"},
+		{name: "missing", facts: nil, wantStatus: StatusWarn, wantText: "could not be checked"},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			commands := &fakeCommandRunner{outputs: []CommandOutput{test.output}}
-			result := networkPolicyCheck{}.Run(context.Background(), compatibleEnvironment(commands))
+			environment := compatibleEnvironment(&fakeCommandRunner{})
+			for fact, value := range test.facts {
+				environment.Facts[fact] = value
+			}
+			result := networkPolicyCheck{}.Run(context.Background(), environment)
 			if result.Status != test.wantStatus || !strings.Contains(result.Summary, test.wantText) {
 				t.Fatalf("result = %#v, want status %s containing %q", result, test.wantStatus, test.wantText)
 			}
-			if strings.Contains(strings.ToLower(result.Guidance), "override") && strings.Contains(test.name, "organisation") {
-				t.Fatalf("organisation guidance recommends override: %q", result.Guidance)
+			if result.Status == StatusWarn && !strings.Contains(result.Guidance, "sbx diagnose") {
+				t.Fatalf("guidance = %q, want direction to sbx diagnose", result.Guidance)
+			}
+			if (networkPolicyCheck{}).Grade() != GradeAdvisory {
+				t.Fatal("network policy check must be advisory")
 			}
 		})
 	}
@@ -156,9 +189,8 @@ func TestDefaultChecksAreInspectionOnly(t *testing.T) {
 	commands := &fakeCommandRunner{
 		path: "/fake/sbx",
 		outputs: []CommandOutput{
-			successfulOutput("sbx version: v0.39.0 abc\n"),
-			successfulOutput(`{"version":"1.0","summary":{"pass":1,"warn":0,"fail":0,"skip":0}}`),
-			successfulOutput(`{"rules":[]}`),
+			successfulOutput(fixture(t, "version.json")),
+			successfulOutput(`{"version":"1.1","checks":[{"id":"daemon","status":"pass"},{"id":"global-network-policy","status":"pass","message":"initialized"}],"summary":{"pass":2,"warn":0,"fail":0,"skip":0}}`),
 			kitSetting(`["docker.io/"]`, "default"),
 		},
 	}
@@ -169,9 +201,8 @@ func TestDefaultChecksAreInspectionOnly(t *testing.T) {
 	}
 
 	want := [][]string{
-		{"version"},
-		{"diagnose", "--output", "json"},
-		{"policy", "ls", "--json", "--include-inactive"},
+		{"version", "--json"},
+		{"diagnose", "--format", "json"},
 		{"settings", "get", "--json", "kit.allowedSources"},
 	}
 	if !reflect.DeepEqual(commands.calls, want) {
@@ -196,13 +227,10 @@ type fakeCommandRunner struct {
 
 func (r *fakeCommandRunner) Locate() (string, error) { return r.path, r.lookupErr }
 func (r *fakeCommandRunner) Version(context.Context, string) CommandOutput {
-	return r.run("version")
+	return r.run("version", "--json")
 }
 func (r *fakeCommandRunner) Diagnose(context.Context, string) CommandOutput {
-	return r.run("diagnose", "--output", "json")
-}
-func (r *fakeCommandRunner) ListPolicies(context.Context, string) CommandOutput {
-	return r.run("policy", "ls", "--json", "--include-inactive")
+	return r.run("diagnose", "--format", "json")
 }
 func (r *fakeCommandRunner) GetKitAllowedSources(context.Context, string) CommandOutput {
 	return r.run("settings", "get", "--json", "kit.allowedSources")
@@ -233,4 +261,22 @@ func compatibleEnvironment(sandboxes Inspector) Environment {
 
 func kitSetting(value, source string) CommandOutput {
 	return successfulOutput(fmt.Sprintf(`{"key":"kit.allowedSources","value":%s,"type":"json","source":%q}`, value, source))
+}
+
+func versionOutput(version string) CommandOutput {
+	return successfulOutput(fmt.Sprintf(`{"client":{"version":%q,"revision":"abc"},"server":{"state":"unavailable"}}`, version))
+}
+
+func policyFacts(status, message string) map[Fact]string {
+	return map[Fact]string{FactNetworkPolicyStatus: status, FactNetworkPolicyMessage: message}
+}
+
+// fixture returns output recorded from sbx v0.54.1, with local paths redacted.
+func fixture(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "sbx-0.54.1", name))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	return string(data)
 }

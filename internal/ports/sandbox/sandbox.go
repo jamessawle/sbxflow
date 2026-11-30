@@ -90,7 +90,6 @@ type Inspector interface {
 	Locate() (string, error)
 	Version(context.Context, string) Output
 	Diagnose(context.Context, string) Output
-	ListPolicies(context.Context, string) Output
 	GetKitAllowedSources(context.Context, string) Output
 }
 
