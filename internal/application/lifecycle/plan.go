@@ -56,10 +56,22 @@ func NewPlan(report configuration.Validation) (Plan, error) {
 	if workspace := report.Linked.Configuration.Sandbox.Workspace; workspace != nil && workspace.Mode == configuration.WorkspaceModeClone {
 		workspaceMode = sandboxport.WorkspaceModeClone
 	}
+	agent, agentKit := report.Linked.Configuration.Sandbox.Agent, report.Linked.AgentKit
+	if agentKit != "" {
+		agent = ""
+	}
+	if report.Linked.AgentKitLocal {
+		localPath, ok := localPaths[configuration.AgentKitIndex]
+		if !ok {
+			return Plan{}, fmt.Errorf("local agent kit has no validation result")
+		}
+		agentKit = localPath
+	}
 	return Plan{
 		Environment: sandboxport.Environment{
 			Name:           report.Linked.Configuration.Sandbox.Name,
-			Agent:          report.Linked.Configuration.Sandbox.Agent,
+			Agent:          agent,
+			AgentKit:       agentKit,
 			Workspace:      filepath.Dir(report.Declaration),
 			WorkspaceMode:  workspaceMode,
 			Kits:           kits,

@@ -103,3 +103,39 @@ func TestNewPlanMapsWorkspaceModes(t *testing.T) {
 		})
 	}
 }
+
+func TestNewPlanCarriesAgentKitInsteadOfAgentName(t *testing.T) {
+	report := configuration.Validation{
+		Declaration: "/repo/sbxflow.yaml",
+		Linked: configuration.LinkedConfiguration{
+			Configuration: configuration.Configuration{Sandbox: configuration.Sandbox{Name: "project", Agent: "docker.io/sbx/codex:0.172.0"}},
+			AgentKit:      "docker.io/sbx/codex:0.172.0",
+		},
+	}
+	plan, err := NewPlan(report)
+	if err != nil {
+		t.Fatalf("NewPlan() error = %v", err)
+	}
+	if plan.Environment.Agent != "" || plan.Environment.AgentKit != "docker.io/sbx/codex:0.172.0" {
+		t.Fatalf("environment agent = %q, kit = %q, want only the agent kit", plan.Environment.Agent, plan.Environment.AgentKit)
+	}
+}
+
+func TestNewPlanUsesTheValidatedLocalAgentKitPath(t *testing.T) {
+	report := configuration.Validation{
+		Declaration: "/repo/sbxflow.yaml",
+		Linked: configuration.LinkedConfiguration{
+			Configuration: configuration.Configuration{Sandbox: configuration.Sandbox{Name: "project", Agent: "/opt/kits/codex"}},
+			AgentKit:      "/opt/kits/codex",
+			AgentKitLocal: true,
+		},
+		LocalKits: []configuration.LocalKitValidation{{
+			Target: configuration.LocalKit{Index: configuration.AgentKitIndex, Path: "/canonical/kits/codex"},
+			Valid:  true,
+		}},
+	}
+	plan, err := NewPlan(report)
+	if err != nil || plan.Environment.AgentKit != "/canonical/kits/codex" {
+		t.Fatalf("NewPlan() = %#v, %v, want the validated agent kit path", plan.Environment, err)
+	}
+}

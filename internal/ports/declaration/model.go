@@ -32,6 +32,10 @@ type LocalKit struct {
 	Path   string
 }
 
+// AgentKitIndex identifies the local kit that supplies the agent, rather than
+// a sandbox.kits.use selection, in local kit requests and results.
+const AgentKitIndex = -1
+
 // LocalKitRequest describes one local kit path that an adapter must resolve.
 type LocalKitRequest struct {
 	Index  int

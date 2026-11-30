@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,14 +11,18 @@ import (
 )
 
 const (
-	// Declarative sandbox environments were introduced in v0.39.0. Their
-	// interface is experimental, so exclude the next minor until it has been
-	// deliberately verified.
-	SupportedSbxMinimum          = "v0.39.0"
-	SupportedSbxMaximumExclusive = "v0.40.0"
+	// sbxflow supports exactly one Docker Sandboxes minor line so that it can
+	// rely on that release's experimental environment interface. Widening the
+	// range requires re-verifying the commands and outputs sbxflow depends on.
+	SupportedSbxMinimum          = "v0.54.0"
+	SupportedSbxMaximumExclusive = "v0.55.0"
+
+	// globalNetworkPolicyDiagnostic is reported by its own advisory check
+	// rather than in the aggregate diagnostic totals.
+	globalNetworkPolicyDiagnostic = "global-network-policy"
 )
 
-var sbxVersionPattern = regexp.MustCompile(`(?m)^sbx version:\s*v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?(?:\s|$)`)
+var sbxVersionPattern = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
 
 type compatibilityCheck struct{}
 
@@ -39,7 +44,7 @@ func (compatibilityCheck) Run(ctx context.Context, environment Environment) Resu
 		return Result{
 			Status:   StatusFail,
 			Summary:  "sbx version could not be determined",
-			Guidance: "Run `sbx version` and resolve the reported error.",
+			Guidance: "Run `sbx version --json` and resolve the reported error.",
 		}
 	}
 
@@ -113,6 +118,12 @@ func (diagnosticsCheck) Run(ctx context.Context, environment Environment) Result
 		),
 		Guidance: "Run `sbx diagnose` for detailed results.",
 	}
+	if summary.NetworkPolicy != nil {
+		result.Provides = map[Fact]string{
+			FactNetworkPolicyStatus:  summary.NetworkPolicy.Status,
+			FactNetworkPolicyMessage: summary.NetworkPolicy.Message,
+		}
+	}
 	if summary.Fail > 0 {
 		result.Status = StatusFail
 	} else if summary.Warn > 0 {
@@ -126,33 +137,54 @@ type diagnosticSummary struct {
 	Warn int
 	Fail int
 	Skip int
+	// NetworkPolicy is Docker's global network policy check, if reported.
+	NetworkPolicy *diagnosticCheck
 }
 
+type diagnosticCheck struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// decodeDiagnosticSummary totals the individual checks of the sbx 0.54
+// diagnostic envelope, excluding the global network policy check, which is
+// returned separately.
 func decodeDiagnosticSummary(data []byte) (diagnosticSummary, error) {
 	var envelope struct {
-		Version string `json:"version"`
-		Summary struct {
-			Pass *int `json:"pass"`
-			Warn *int `json:"warn"`
-			Fail *int `json:"fail"`
-			Skip *int `json:"skip"`
-		} `json:"summary"`
+		Version string             `json:"version"`
+		Checks  *[]diagnosticCheck `json:"checks"`
 	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	if err := decodeLeadingJSON(data, &envelope); err != nil {
 		return diagnosticSummary{}, err
 	}
-	if envelope.Version != "1.0" || envelope.Summary.Pass == nil || envelope.Summary.Warn == nil ||
-		envelope.Summary.Fail == nil || envelope.Summary.Skip == nil {
+	if envelope.Version != "1.1" || envelope.Checks == nil {
 		return diagnosticSummary{}, fmt.Errorf("unsupported diagnostic envelope")
 	}
-	summary := diagnosticSummary{
-		Pass: *envelope.Summary.Pass,
-		Warn: *envelope.Summary.Warn,
-		Fail: *envelope.Summary.Fail,
-		Skip: *envelope.Summary.Skip,
-	}
-	if summary.Pass < 0 || summary.Warn < 0 || summary.Fail < 0 || summary.Skip < 0 {
-		return diagnosticSummary{}, fmt.Errorf("negative diagnostic total")
+	var summary diagnosticSummary
+	for _, check := range *envelope.Checks {
+		if check.ID == "" {
+			return diagnosticSummary{}, fmt.Errorf("diagnostic check without id")
+		}
+		if check.ID == globalNetworkPolicyDiagnostic {
+			policy := check
+			summary.NetworkPolicy = &policy
+			continue
+		}
+		switch check.Status {
+		case "pass":
+			summary.Pass++
+		case "warn":
+			summary.Warn++
+		case "fail":
+			summary.Fail++
+		case "skip":
+			summary.Skip++
+		default:
+			// A status this release does not know is not a failure, but it
+			// deserves the user's attention.
+			summary.Warn++
+		}
 	}
 	return summary, nil
 }
@@ -164,70 +196,33 @@ func (networkPolicyCheck) Grade() Grade { return GradeAdvisory }
 func (networkPolicyCheck) Requires() []Fact {
 	return []Fact{FactSbxExecutable, FactSbxCompatible}
 }
-func (networkPolicyCheck) Run(ctx context.Context, environment Environment) Result {
-	output := environment.Sandboxes.ListPolicies(ctx, environment.Facts[FactSbxExecutable])
-	if output.Err != nil {
-		return policyInspectionWarning()
-	}
 
-	rules, err := decodePolicyRules(output.Stdout)
-	if err != nil {
-		return policyInspectionWarning()
-	}
-
-	for _, rule := range rules {
-		if rule.Status == "active" && rule.Scope == "global" && rule.Origin == "org" {
-			return Result{Status: StatusPass, Summary: "global network policy is organisation-managed"}
+// Run reports Docker's own global network policy diagnostic, supplied by the
+// diagnostics check. Whatever Docker reports, the result is at most a warning.
+func (networkPolicyCheck) Run(_ context.Context, environment Environment) Result {
+	status, reported := environment.Facts[FactNetworkPolicyStatus]
+	message := environment.Facts[FactNetworkPolicyMessage]
+	if message == "" {
+		message = "needs attention"
+		if status == "pass" {
+			message = "initialized"
 		}
 	}
-	for _, rule := range rules {
-		if rule.Status == "active" && rule.Scope == "global" && rule.Origin == "local" {
-			return Result{Status: StatusPass, Summary: "global network policy is initialized"}
+	switch {
+	case reported && status == "pass":
+		return Result{Status: StatusPass, Summary: "global network policy: " + message}
+	case reported && (status == "warn" || status == "fail"):
+		return Result{
+			Status:   StatusWarn,
+			Summary:  "global network policy: " + message,
+			Guidance: "Run `sbx diagnose` for details and remediation.",
 		}
-	}
-
-	return Result{
-		Status:   StatusWarn,
-		Summary:  "global network policy is not initialized",
-		Guidance: "Review the available presets, then initialize one with `sbx policy init`.",
-	}
-}
-
-type policyRule struct {
-	PolicyID     string `json:"policy_id"`
-	Scope        string `json:"scope"`
-	ResourceType string `json:"resource_type"`
-	Origin       string `json:"origin"`
-	Status       string `json:"status"`
-}
-
-func decodePolicyRules(data []byte) ([]policyRule, error) {
-	var envelope struct {
-		Rules json.RawMessage `json:"rules"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return nil, err
-	}
-	if len(envelope.Rules) == 0 || string(envelope.Rules) == "null" {
-		return nil, fmt.Errorf("missing policy rules")
-	}
-	var rules []policyRule
-	if err := json.Unmarshal(envelope.Rules, &rules); err != nil {
-		return nil, err
-	}
-	for _, rule := range rules {
-		if rule.PolicyID == "" || rule.Scope == "" || rule.ResourceType == "" || rule.Origin == "" || rule.Status == "" {
-			return nil, fmt.Errorf("incomplete policy rule")
+	default:
+		return Result{
+			Status:   StatusWarn,
+			Summary:  "global network policy could not be checked",
+			Guidance: "Run `sbx diagnose` to inspect global network policy state.",
 		}
-	}
-	return rules, nil
-}
-
-func policyInspectionWarning() Result {
-	return Result{
-		Status:   StatusWarn,
-		Summary:  "global network policy could not be inspected",
-		Guidance: "Run `sbx policy ls --type network` to inspect policy state.",
 	}
 }
 
@@ -343,7 +338,15 @@ func (v semanticVersion) String() string {
 }
 
 func parseSbxVersion(output string) (semanticVersion, bool) {
-	matches := sbxVersionPattern.FindStringSubmatch(output)
+	var envelope struct {
+		Client struct {
+			Version string `json:"version"`
+		} `json:"client"`
+	}
+	if err := decodeLeadingJSON([]byte(output), &envelope); err != nil {
+		return semanticVersion{}, false
+	}
+	matches := sbxVersionPattern.FindStringSubmatch(envelope.Client.Version)
 	if len(matches) != 5 {
 		return semanticVersion{}, false
 	}
@@ -372,5 +375,12 @@ func compareVersions(left, right semanticVersion) int {
 	return 0
 }
 
-func supportedMinimum() semanticVersion { return semanticVersion{major: 0, minor: 39, patch: 0} }
-func supportedMaximum() semanticVersion { return semanticVersion{major: 0, minor: 40, patch: 0} }
+func supportedMinimum() semanticVersion { return semanticVersion{major: 0, minor: 54, patch: 0} }
+func supportedMaximum() semanticVersion { return semanticVersion{major: 0, minor: 55, patch: 0} }
+
+// decodeLeadingJSON decodes the first JSON document in data. Docker Sandboxes
+// may print an update notice after machine-readable output, so trailing text
+// is ignored.
+func decodeLeadingJSON(data []byte, value any) error {
+	return json.NewDecoder(bytes.NewReader(data)).Decode(value)
+}

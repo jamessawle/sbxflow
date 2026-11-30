@@ -21,28 +21,30 @@ func TestInspectUsesExactMachineReadableState(t *testing.T) {
 		output string
 		want   sandboxport.State
 	}{
-		{name: "running", output: `{"sandboxes":[{"name":"other","status":"stopped"},{"name":"project","status":"running"}]}`, want: sandboxport.StateRunning},
-		{name: "stopped", output: `{"sandboxes":[{"name":"project","status":"stopped"}]}`, want: sandboxport.StateStopped},
-		{name: "exact name", output: `{"sandboxes":[{"name":"project-extra","status":"running"}]}`, want: sandboxport.StateAbsent},
-		{name: "absent", output: `{"sandboxes":[]}`, want: sandboxport.StateAbsent},
+		{name: "running", output: `[{"name":"other","status":"stopped"},{"name":"project","status":"running"}]`, want: sandboxport.StateRunning},
+		{name: "stopped", output: `[{"name":"project","status":"stopped"}]`, want: sandboxport.StateStopped},
+		{name: "exact name", output: `[{"name":"project-extra","status":"running"}]`, want: sandboxport.StateAbsent},
+		{name: "absent", output: `[]`, want: sandboxport.StateAbsent},
+		{name: "null listing has no sandboxes", output: `null`, want: sandboxport.StateAbsent},
+		{name: "recorded 0.54.1 fields", output: `[{"name":"project","id":"aac030e0-53c4-45f7-87a2-d3d349772617","agent":"shell","status":"stopped","last_used_at":"2026-10-06T09:14:53.021681Z","mounts":["/workspace/project:/workspace/project"],"workspaces":["/workspace/project"],"created_at":"2026-10-06T09:11:47Z"}]`, want: sandboxport.StateStopped},
 		{
 			name:   "running before box-drawn update notice",
-			output: `{"sandboxes":[{"name":"project","status":"running"}]}` + dockerUpdateNotice,
+			output: `[{"name":"project","status":"running"}]` + dockerUpdateNotice,
 			want:   sandboxport.StateRunning,
 		},
 		{
 			name:   "stopped before styled update notice",
-			output: `{"sandboxes":[{"name":"project","status":"stopped"}]}` + "\n\n\x1b[1;36mDocker Sandboxes Update Available\x1b[0m\nRun your preferred upgrade command.\n",
+			output: `[{"name":"project","status":"stopped"}]` + "\n\n\x1b[1;36mDocker Sandboxes Update Available\x1b[0m\nRun your preferred upgrade command.\n",
 			want:   sandboxport.StateStopped,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			commands := &fakeCommandRunner{output: sbx.Output{Stdout: []byte(test.output)}}
-			got, err := (sbx.Client{Commands: commands}).Inspect(context.Background(), "project")
+			got, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: commands}).Inspect(context.Background(), "project")
 			if err != nil || got != test.want {
 				t.Fatalf("Inspect() = %v, %v, want %v, nil", got, err, test.want)
 			}
-			if !reflect.DeepEqual(commands.args, []string{"ls", "--json"}) {
+			if !reflect.DeepEqual(commands.args, []string{"--no-input", "ls", "--json"}) {
 				t.Fatalf("args = %#v", commands.args)
 			}
 		})
@@ -56,22 +58,22 @@ func TestInspectRejectsInvalidResults(t *testing.T) {
 		want   string
 	}{
 		{name: "malformed", output: []byte(`{`), want: "decode"},
-		{name: "malformed before notice", output: []byte(`{"sandboxes":[}` + dockerUpdateNotice), want: "decode"},
-		{name: "leading contamination", output: []byte("checking for updates\n" + `{"sandboxes":[]}`), want: "decode"},
-		{name: "multiple documents", output: []byte(`{"sandboxes":[]}` + "\n" + `{"sandboxes":[]}`), want: "multiple JSON documents"},
-		{name: "multiple documents before notice", output: []byte(`{"sandboxes":[]}` + "\n{}" + dockerUpdateNotice), want: "multiple JSON documents"},
-		{name: "invalid UTF-8", output: append([]byte(`{"sandboxes":[]}`), 0xff), want: "unexpected trailing output"},
-		{name: "invalid UTF-8 in name", output: []byte("{\"sandboxes\":[{\"name\":\"proj\xffct\",\"status\":\"running\"}]}"), want: "invalid UTF-8"},
-		{name: "invalid UTF-8 in status", output: []byte("{\"sandboxes\":[{\"name\":\"project\",\"status\":\"run\xffning\"}]}"), want: "invalid UTF-8"},
-		{name: "invalid UTF-8 in name before notice", output: []byte("{\"sandboxes\":[{\"name\":\"proj\xffct\",\"status\":\"running\"}]}" + dockerUpdateNotice), want: "invalid UTF-8"},
-		{name: "near-match notice title", output: []byte(`{"sandboxes":[]}` + "\nDocker Sandbox Update Available\n"), want: "unexpected trailing output"},
-		{name: "unknown trailing output", output: []byte(`{"sandboxes":[]}` + "\nunrelated warning\n"), want: "unexpected trailing output"},
-		{name: "missing collection", output: []byte(`{}`), want: "missing sandboxes collection"},
-		{name: "duplicate", output: []byte(`{"sandboxes":[{"name":"project","status":"running"},{"name":"project","status":"running"}]}`), want: "2 exact-name matches"},
-		{name: "unknown", output: []byte(`{"sandboxes":[{"name":"project","status":"starting"}]}`), want: "unrecognized lifecycle state"},
+		{name: "malformed before notice", output: []byte(`[{` + dockerUpdateNotice), want: "decode"},
+		{name: "leading contamination", output: []byte("checking for updates\n" + `[]`), want: "decode"},
+		{name: "multiple documents", output: []byte(`[]` + "\n" + `[]`), want: "multiple JSON documents"},
+		{name: "multiple documents before notice", output: []byte(`[]` + "\n{}" + dockerUpdateNotice), want: "multiple JSON documents"},
+		{name: "invalid UTF-8", output: append([]byte(`[]`), 0xff), want: "unexpected trailing output"},
+		{name: "invalid UTF-8 in name", output: []byte("[{\"name\":\"proj\xffct\",\"status\":\"running\"}]"), want: "invalid UTF-8"},
+		{name: "invalid UTF-8 in status", output: []byte("[{\"name\":\"project\",\"status\":\"run\xffning\"}]"), want: "invalid UTF-8"},
+		{name: "invalid UTF-8 in name before notice", output: []byte("[{\"name\":\"proj\xffct\",\"status\":\"running\"}]" + dockerUpdateNotice), want: "invalid UTF-8"},
+		{name: "near-match notice title", output: []byte(`[]` + "\nDocker Sandbox Update Available\n"), want: "unexpected trailing output"},
+		{name: "unknown trailing output", output: []byte(`[]` + "\nunrelated warning\n"), want: "unexpected trailing output"},
+		{name: "previous object envelope", output: []byte(`{"sandboxes":[]}`), want: "decode"},
+		{name: "duplicate", output: []byte(`[{"name":"project","status":"running"},{"name":"project","status":"running"}]`), want: "2 exact-name matches"},
+		{name: "unknown", output: []byte(`[{"name":"project","status":"starting"}]`), want: "unrecognized lifecycle state"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := (sbx.Client{Commands: &fakeCommandRunner{output: sbx.Output{Stdout: test.output}}}).Inspect(context.Background(), "project")
+			_, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{output: sbx.Output{Stdout: test.output}}}).Inspect(context.Background(), "project")
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("Inspect() error = %v, want %q", err, test.want)
 			}
@@ -80,9 +82,9 @@ func TestInspectRejectsInvalidResults(t *testing.T) {
 }
 
 func TestInspectBoundsUnexpectedTrailingOutputError(t *testing.T) {
-	const privateListing = `{"sandboxes":[{"name":"private-project-at-/Users/example/secret","status":"running"}]}`
+	const privateListing = `[{"name":"private-project-at-/Users/example/secret","status":"running"}]`
 	trailing := strings.Repeat("unrecognized output ", 100)
-	_, err := (sbx.Client{Commands: &fakeCommandRunner{output: sbx.Output{Stdout: []byte(privateListing + trailing)}}}).Inspect(context.Background(), "project")
+	_, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{output: sbx.Output{Stdout: []byte(privateListing + trailing)}}}).Inspect(context.Background(), "project")
 	if err == nil || !strings.Contains(err.Error(), "unexpected trailing output") || !strings.Contains(err.Error(), "1999 bytes") {
 		t.Fatalf("Inspect() error = %v, want bounded trailing-output classification", err)
 	}
@@ -104,7 +106,7 @@ const dockerUpdateNotice = `
 
 func TestInspectReportsDockerDiagnostics(t *testing.T) {
 	commands := &fakeCommandRunner{output: sbx.Output{Stderr: []byte("daemon unavailable\n"), ExitCode: 7, Err: errors.New("exit 7")}}
-	_, err := (sbx.Client{Commands: commands}).Inspect(context.Background(), "project")
+	_, err := (sbx.Client{StateDirectory: t.TempDir(), Commands: commands}).Inspect(context.Background(), "project")
 	if err == nil || !strings.Contains(err.Error(), "sbx ls --json") || !strings.Contains(err.Error(), "daemon unavailable") {
 		t.Fatalf("Inspect() error = %v", err)
 	}
@@ -115,7 +117,7 @@ func TestRunnerValidationGatesLifecycleLookup(t *testing.T) {
 	var stderr bytes.Buffer
 	runner := UpRunner{
 		Validation: fakeValidator{report: configuration.Validation{Warnings: []string{"workspace mode is omitted"}, Errors: []error{errors.New("invalid")}}},
-		Sandboxes:  sbx.Client{Commands: commands, Interactive: &fakeInteractiveRunner{}},
+		Sandboxes:  sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: &fakeInteractiveRunner{}},
 	}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: &stderr})
 	if !errors.Is(err, ErrValidationFailed) || commands.lookups != 0 || commands.runs != 0 {
@@ -132,7 +134,7 @@ func TestRunnerReportsWarningsBeforeLifecycleLookup(t *testing.T) {
 	report.Warnings = []string{"workspace mode is omitted"}
 	commands := &fakeCommandRunner{
 		path:   "/bin/sbx",
-		output: sbx.Output{Stdout: []byte(`{"sandboxes":[]}`)},
+		output: sbx.Output{Stdout: []byte(`[]`)},
 		onLookup: func() {
 			want := "Configuration valid: /repo/sbxflow.yaml\nWarning: workspace mode is omitted\n"
 			if stderr.String() != want {
@@ -140,7 +142,7 @@ func TestRunnerReportsWarningsBeforeLifecycleLookup(t *testing.T) {
 			}
 		},
 	}
-	runner := UpRunner{Validation: fakeValidator{report: report}, Sandboxes: sbx.Client{Commands: commands, Interactive: &fakeInteractiveRunner{}}}
+	runner := UpRunner{Validation: fakeValidator{report: report}, Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: &fakeInteractiveRunner{}}}
 	if _, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: &stderr}); err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
@@ -150,7 +152,7 @@ func TestRunnerReportsValidationSuccessBeforeLifecycleLookup(t *testing.T) {
 	var stderr bytes.Buffer
 	commands := &fakeCommandRunner{
 		path:   "/bin/sbx",
-		output: sbx.Output{Stdout: []byte(`{"sandboxes":[]}`)},
+		output: sbx.Output{Stdout: []byte(`[]`)},
 		onLookup: func() {
 			if got, want := stderr.String(), "Configuration valid: /repo/sbxflow.yaml\n"; got != want {
 				t.Fatalf("stderr before lookup = %q, want %q", got, want)
@@ -159,7 +161,7 @@ func TestRunnerReportsValidationSuccessBeforeLifecycleLookup(t *testing.T) {
 	}
 	runner := UpRunner{
 		Validation: fakeValidator{report: validReport()},
-		Sandboxes:  sbx.Client{Commands: commands, Interactive: &fakeInteractiveRunner{}},
+		Sandboxes:  sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: &fakeInteractiveRunner{}},
 	}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: &stderr})
 	if err != nil {
@@ -173,7 +175,7 @@ func TestRunnerReportsValidationSuccessBeforeLifecycleLookup(t *testing.T) {
 func TestRunnerLookupFailureDoesNotRunAgent(t *testing.T) {
 	interactive := &fakeInteractiveRunner{}
 	commands := &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Err: errors.New("lookup failed")}}
-	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{Commands: commands, Interactive: interactive}}
+	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: interactive}}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{})
 	if err == nil || interactive.calls != 0 {
 		t.Fatalf("Run() error = %v, interactive calls = %d", err, interactive.calls)
@@ -188,12 +190,12 @@ func TestRunnerSelectsExactMissingAndExistingArguments(t *testing.T) {
 	}{
 		{
 			name:       "missing",
-			listOutput: `{"sandboxes":[{"name":"other","status":"running"}]}`,
+			listOutput: `[{"name":"other","status":"running"}]`,
 			wantOps:    []string{"create", "run"},
 		},
 		{
 			name:       "existing",
-			listOutput: `{"sandboxes":[{"name":"project","status":"running"}]}`,
+			listOutput: `[{"name":"project","status":"running"}]`,
 			wantOps:    []string{"run"},
 		},
 	} {
@@ -209,7 +211,7 @@ func assertRunnerInvocations(t *testing.T, listOutput string, wantOps []string) 
 	interactive := &fakeInteractiveRunner{}
 	var stdout, stderr bytes.Buffer
 	stdin := strings.NewReader("input")
-	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{Commands: commands, Interactive: interactive}}
+	runner := UpRunner{Validation: fakeValidator{report: validReport()}, Sandboxes: sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: interactive}}
 	_, err := runner.Run(context.Background(), "/repo/nested", UpOptions{}, Streams{In: stdin, Out: &stdout, Err: &stderr})
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
@@ -226,8 +228,11 @@ func assertInvocationArguments(t *testing.T, invocations []sbx.InteractiveInvoca
 			t.Fatalf("args = %#v, want env operation and explicit file", invocation.Args)
 		}
 		got = append(got, invocation.Args[1])
-		if _, err := os.Stat(invocation.Args[2]); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("temporary environment still exists or stat failed: %v", err)
+		if invocation.Args[2] != invocations[0].Args[2] {
+			t.Fatalf("environment file = %q, want the stable record %q", invocation.Args[2], invocations[0].Args[2])
+		}
+		if _, err := os.Stat(invocation.Args[2]); err != nil {
+			t.Fatalf("environment record was not kept: %v", err)
 		}
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -283,8 +288,9 @@ func TestRunnerRecreatesExactExistingSandboxBeforeCreatingFromPlan(t *testing.T)
 		t.Fatalf("calls = %#v, want lookup, removal, creation, then attachment", sandboxes.calls)
 	}
 	wantRemove := sandboxport.RemoveRequest{
-		Name:  "project",
-		Force: true,
+		Name:      "project",
+		Workspace: "/repo",
+		Force:     true,
 		Streams: sandboxport.Streams{
 			In: stdin, Out: &stdout, Err: &stderr,
 		},
@@ -445,7 +451,7 @@ func TestRunnerMarksAttachedProcessFailureAsRendered(t *testing.T) {
 	interactive := &fakeInteractiveRunner{err: errors.New("exit 9")}
 	runner := UpRunner{
 		Validation: fakeValidator{report: validReport()},
-		Sandboxes:  sbx.Client{Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte(`{"sandboxes":[]}`)}}, Interactive: interactive},
+		Sandboxes:  sbx.Client{StateDirectory: t.TempDir(), Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte(`[]`)}}, Interactive: interactive},
 	}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: io.Discard})
 	var attached AttachedProcessError

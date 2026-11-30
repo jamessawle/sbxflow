@@ -19,18 +19,18 @@ func TestSandboxClientExecutesLiteralCommandWithMatchingOutput(t *testing.T) {
 	interactive := &fakeInteractiveRunner{err: errors.New("exit 9")}
 	var stdout, stderr bytes.Buffer
 	command := []string{"printf", "%s", "$HOME; literal"}
-	err := (sbx.Client{Commands: commands, Interactive: interactive}).ExecuteCommand(context.Background(), sandboxport.CommandRequest{
+	err := (sbx.Client{StateDirectory: t.TempDir(), Commands: commands, Interactive: interactive}).ExecuteCommand(context.Background(), sandboxport.CommandRequest{
 		Environment: sandboxport.Environment{Name: "exact-sandbox", Agent: "codex", Workspace: t.TempDir()}, Command: command,
 	}, sandboxport.Streams{Out: &stdout, Err: &stderr})
 	if err == nil || interactive.calls != 1 {
 		t.Fatalf("ExecuteCommand() error = %v, calls = %d", err, interactive.calls)
 	}
 	invocation := interactive.invocation
-	if len(invocation.Args) != 7 || !reflect.DeepEqual(invocation.Args[:2], []string{"env", "exec"}) || invocation.Args[3] != "--" || !reflect.DeepEqual(invocation.Args[4:], command) || invocation.Stdin != nil || invocation.Stdout != &stdout || invocation.Stderr != &stderr {
+	if len(invocation.Args) != 8 || !reflect.DeepEqual(invocation.Args[:3], []string{"--no-input", "env", "exec"}) || invocation.Args[4] != "--" || !reflect.DeepEqual(invocation.Args[5:], command) || invocation.Stdin != nil || invocation.Stdout != &stdout || invocation.Stderr != &stderr {
 		t.Fatalf("invocation = %#v, want literal non-interactive invocation", invocation)
 	}
-	if _, err := os.Stat(invocation.Args[2]); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("temporary environment still exists or stat failed: %v", err)
+	if _, err := os.Stat(invocation.Args[3]); err != nil {
+		t.Fatalf("environment record was not kept for later commands: %v", err)
 	}
 }
 

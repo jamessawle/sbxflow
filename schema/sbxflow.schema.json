@@ -21,18 +21,26 @@
       "properties": {
         "name": { "type": "string", "minLength": 1 },
         "agent": {
-          "type": "string",
-          "enum": [
-            "claude",
-            "codex",
-            "copilot",
-            "cursor",
-            "docker-agent",
-            "droid",
-            "gemini",
-            "kiro",
-            "opencode",
-            "shell"
+          "description": "A built-in Docker Sandboxes agent name, or a pinned sandbox kit reference that supplies the agent: an OCI reference with a tag other than latest or a sha256 digest, a git+https:// or git+ssh:// reference with a #ref= fragment, or a clean absolute local POSIX path. sbxflow validation additionally rejects the latest tag.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex",
+                "copilot",
+                "cursor",
+                "docker-agent",
+                "droid",
+                "kiro",
+                "opencode",
+                "shell"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^(git\\+(https|ssh)://[^\\s#?]+#(ref=|\\S*&ref=)[^&\\s]+\\S*|(/(\\.?[^/.][^/]*|\\.\\.[^/]+))+|(([A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+|localhost)(:[0-9]+)?|[A-Za-z0-9-]+:[0-9]+)/[^\\s:@]+(:[A-Za-z0-9_][A-Za-z0-9_.-]*|@sha256:[0-9a-f]{64}))$"
+            }
           ]
         },
         "kits": { "$ref": "#/$defs/kits" },

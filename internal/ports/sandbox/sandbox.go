@@ -24,8 +24,11 @@ type Streams struct {
 // Environment is a backend-neutral sandbox definition shared by lifecycle
 // operations that may need to resolve its selected kits.
 type Environment struct {
-	Name           string
-	Agent          string
+	Name  string
+	Agent string
+	// AgentKit is the kit reference that supplies the agent when Agent is not
+	// a built-in agent name.
+	AgentKit       string
 	Workspace      string
 	WorkspaceMode  WorkspaceMode
 	Kits           []string
@@ -58,11 +61,22 @@ type CommandRequest struct {
 	Command     []string
 }
 
+// UnrenderedError reports a failure that no attached Docker Sandboxes process
+// has shown to the user, such as one that happened before sbx was invoked.
+type UnrenderedError struct {
+	Err error
+}
+
+func (e UnrenderedError) Error() string { return e.Err.Error() }
+func (e UnrenderedError) Unwrap() error { return e.Err }
+
 // RemoveRequest contains the safeguards and streams for sandbox removal.
+// Workspace is the project directory whose environment identifies the sandbox.
 type RemoveRequest struct {
-	Name    string
-	Force   bool
-	Streams Streams
+	Name      string
+	Workspace string
+	Force     bool
+	Streams   Streams
 }
 
 // NetworkAllowRequest adds ordered resources to one sandbox-scoped local rule.
@@ -90,7 +104,6 @@ type Inspector interface {
 	Locate() (string, error)
 	Version(context.Context, string) Output
 	Diagnose(context.Context, string) Output
-	ListPolicies(context.Context, string) Output
 	GetKitAllowedSources(context.Context, string) Output
 }
 

@@ -2,7 +2,7 @@ version: 1
 
 sandbox:
   name: node-project
-  agent: codex
+  agent: docker.io/sbx/codex:0.172.0
 
   workspace:
     mode: clone
@@ -27,22 +27,22 @@ sandbox:
 
   kits:
     sources:
-      community:
-        type: git
-        repo: https://github.com/docker/sbx-kits-contrib.git
-        ref: v0.16.0
+      docker:
+        type: oci
+        base: docker.io/sbx
 
-      project:
+      sbx-kits:
         type: git
-        repo: https://github.com/example/sbx-kits.git
-        ref: v1.0.0
+        repo: https://github.com/jamessawle/sbx-kits.git
+        ref: v2026.11.01
 
     use:
-      - source: community
+      - source: docker
         kit: mise
+        version: 2026.11.15-0
 
-      - source: project
-        kit: language/node-npm
+      - source: sbx-kits
+        kit: kits/language/node-npm
 
-      - source: project
-        kit: mise/network-node
+      - source: sbx-kits
+        kit: kits/mise/network-node

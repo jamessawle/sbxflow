@@ -74,6 +74,16 @@ type AttachedProcessError struct {
 func (e AttachedProcessError) Error() string { return e.Err.Error() }
 func (e AttachedProcessError) Unwrap() error { return e.Err }
 
+// attachedProcessError marks a Docker operation failure as already rendered,
+// unless the adapter reports that no Docker process rendered it.
+func attachedProcessError(err error) error {
+	var unrendered sandboxport.UnrenderedError
+	if errors.As(err, &unrendered) {
+		return err
+	}
+	return AttachedProcessError{Err: err}
+}
+
 // Run validates the repository, chooses the creation or existing-sandbox
 // invocation, and remains attached until Docker exits.
 func (r UpRunner) Run(ctx context.Context, start string, options UpOptions, streams Streams) (ValidationReport, error) {
@@ -115,7 +125,7 @@ func (r UpRunner) Run(ctx context.Context, start string, options UpOptions, stre
 		}
 	}
 	if exists && options.Recreate {
-		err = removeSandbox(ctx, r.Sandboxes, plan.Environment.Name, true, streams)
+		err = removeSandbox(ctx, r.Sandboxes, plan.Environment.Name, plan.Environment.Workspace, true, streams)
 		if err != nil {
 			return report, err
 		}
@@ -130,7 +140,7 @@ func (r UpRunner) Run(ctx context.Context, start string, options UpOptions, stre
 		In: streams.In, Out: streams.Out, Err: streams.Err,
 	})
 	if err != nil {
-		return report, AttachedProcessError{Err: err}
+		return report, attachedProcessError(err)
 	}
 	return report, nil
 }
@@ -146,7 +156,7 @@ func (r UpRunner) create(ctx context.Context, plan Plan, streams Streams) error 
 		In: streams.In, Out: streams.Out, Err: streams.Err,
 	})
 	if err != nil {
-		return AttachedProcessError{Err: err}
+		return attachedProcessError(err)
 	}
 	if len(plan.AllowedHosts) != 0 {
 		err = r.Sandboxes.AllowNetwork(ctx, sandboxport.NetworkAllowRequest{Name: plan.Environment.Name, Resources: plan.AllowedHosts})
@@ -168,7 +178,7 @@ func (r UpRunner) rollbackCreation(ctx context.Context, plan Plan, streams Strea
 	// Cancellation stops the active initialization command but must not prevent
 	// cleanup of the incomplete sandbox it created.
 	cleanupContext := context.WithoutCancel(ctx)
-	if rollback := removeSandbox(cleanupContext, r.Sandboxes, plan.Environment.Name, true, streams); rollback != nil {
+	if rollback := removeSandbox(cleanupContext, r.Sandboxes, plan.Environment.Name, plan.Environment.Workspace, true, streams); rollback != nil {
 		return fmt.Errorf("%w; the created sandbox %q could not be removed again: %v", primary, plan.Environment.Name, rollback)
 	}
 	return primary

@@ -18,36 +18,47 @@ func ResolveLocalKits(declarationPath string, requests []declarationport.LocalKi
 	targets := make([]declarationport.LocalKit, 0, len(requests))
 
 	for _, request := range requests {
-		root, ok := canonicalRoots[request.Source]
+		// Key by source and root, so the agent kit request cannot reuse a
+		// source that happens to share its name.
+		rootKey := request.Source + "\x00" + request.Root
+		root, ok := canonicalRoots[rootKey]
 		if !ok {
 			var err error
 			root, err = resolveLocalRoot(declarationDirectory, request.Source, request.Root)
 			if err != nil {
 				return nil, err
 			}
-			canonicalRoots[request.Source] = root
+			canonicalRoots[rootKey] = root
 		}
 
 		kit := request.Kit
 		if filepath.IsAbs(kit) || filepath.VolumeName(kit) != "" || isURIReference(kit) {
-			return nil, fmt.Errorf("sandbox.kits.use[%d].kit for local source %q must be a relative host filesystem path", request.Index, request.Source)
+			return nil, fmt.Errorf("%s for local source %q must be a relative host filesystem path", localKitField(request.Index), request.Source)
 		}
 		candidate := filepath.Join(root, filepath.FromSlash(kit))
 		canonicalTarget, err := filepath.EvalSymlinks(candidate)
 		if err != nil {
-			return nil, fmt.Errorf("sandbox.kits.use[%d].kit %q is unavailable: %w", request.Index, kit, err)
+			return nil, fmt.Errorf("%s %q is unavailable: %w", localKitField(request.Index), kit, err)
 		}
 		canonicalTarget, err = filepath.Abs(canonicalTarget)
 		if err != nil {
-			return nil, fmt.Errorf("resolve sandbox.kits.use[%d].kit %q: %w", request.Index, kit, err)
+			return nil, fmt.Errorf("resolve %s %q: %w", localKitField(request.Index), kit, err)
 		}
 		if !containedBy(root, canonicalTarget) {
-			return nil, fmt.Errorf("sandbox.kits.use[%d].kit %q escapes local source root %q", request.Index, kit, request.Root)
+			return nil, fmt.Errorf("%s %q escapes local source root %q", localKitField(request.Index), kit, request.Root)
 		}
 		targets = append(targets, declarationport.LocalKit{Index: request.Index, Source: request.Source, Kit: kit, Path: canonicalTarget})
 	}
 
 	return targets, nil
+}
+
+// localKitField names the declaration field of a local kit request.
+func localKitField(index int) string {
+	if index == declarationport.AgentKitIndex {
+		return "sandbox.agent"
+	}
+	return fmt.Sprintf("sandbox.kits.use[%d].kit", index)
 }
 
 func resolveLocalRoot(declarationDirectory, sourceName, value string) (string, error) {

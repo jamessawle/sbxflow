@@ -13,6 +13,12 @@ type LinkedConfiguration struct {
 	Configuration Configuration
 	Selections    []LinkedSelection
 	Trust         Trust
+	// AgentKit is the pinned kit reference that supplies the agent when
+	// sandbox.agent is not a built-in agent name, and is empty otherwise.
+	AgentKit string
+	// AgentKitLocal reports that AgentKit is a local path, which is resolved
+	// and validated like a local kit selection.
+	AgentKitLocal bool
 }
 
 // LinkedSelection pairs an ordered selection with its named source.
@@ -44,16 +50,126 @@ func Link(configuration Configuration) (LinkedConfiguration, error) {
 	}
 	seenPrefixes := map[string]struct{}{"docker.io/": {}}
 
+	agentKit, agentTrust, err := linkAgent(configuration.Sandbox.Agent)
+	if err != nil {
+		return LinkedConfiguration{}, err
+	}
+	linked.AgentKit = agentKit
+	linked.AgentKitLocal = agentTrust.Source.Type == SourceLocal
+	updateTrust(&linked.Trust, seenPrefixes, agentTrust)
+
 	for index, selection := range configuration.Sandbox.Kits.Use {
 		item, err := linkSelection(configuration.Sandbox.Kits.Sources, index, selection)
 		if err != nil {
 			return LinkedConfiguration{}, err
+		}
+		if agentKit != "" && selectsAgentKit(agentKit, item) {
+			return LinkedConfiguration{}, fmt.Errorf("sandbox.agent kit %q is also selected by sandbox.kits.use[%d]; select it only as the agent", agentKit, index)
 		}
 		updateTrust(&linked.Trust, seenPrefixes, item)
 		linked.Selections = append(linked.Selections, item)
 	}
 
 	return linked, nil
+}
+
+// linkAgent classifies sandbox.agent. A built-in agent name needs no kit. A
+// kit reference must be pinned, and it is trusted exactly as a kit selection
+// from the same kind of source would be.
+func linkAgent(agent string) (string, LinkedSelection, error) {
+	switch {
+	case strings.HasPrefix(agent, "git+"):
+		prefix, err := gitAgentTrust(agent)
+		if err != nil {
+			return "", LinkedSelection{}, fmt.Errorf("sandbox.agent Git kit reference %q is invalid: %w", agent, err)
+		}
+		return agent, LinkedSelection{Source: Source{Type: SourceGit}, TrustPrefix: prefix}, nil
+	case strings.HasPrefix(agent, "/"):
+		if path.Clean(agent) != agent {
+			return "", LinkedSelection{}, fmt.Errorf("sandbox.agent local kit path %q must be clean and absolute", agent)
+		}
+		return agent, LinkedSelection{Source: Source{Type: SourceLocal}}, nil
+	case strings.ContainsAny(agent, "/:@.") || strings.HasPrefix(agent, "."):
+		prefix, err := ociAgentTrust(agent)
+		if err != nil {
+			return "", LinkedSelection{}, fmt.Errorf("sandbox.agent kit reference %q is invalid: %w", agent, err)
+		}
+		return agent, LinkedSelection{Source: Source{Type: SourceOCI}, TrustPrefix: prefix}, nil
+	default:
+		return "", LinkedSelection{}, nil
+	}
+}
+
+// selectsAgentKit reports whether a kit selection names the agent kit. Git
+// references are compared by repository, ref, and cleaned directory, because
+// the same kit can be written with its fragment parameters in either order.
+func selectsAgentKit(agentKit string, item LinkedSelection) bool {
+	if item.RemoteReference == agentKit {
+		return true
+	}
+	if item.Source.Type != SourceGit || !strings.HasPrefix(agentKit, "git+") {
+		return false
+	}
+	repository, fragment, _ := strings.Cut(strings.TrimPrefix(agentKit, "git+"), "#")
+	values, err := url.ParseQuery(fragment)
+	if err != nil {
+		return false
+	}
+	host, repositoryPath, err := splitGitRepository(repository)
+	if err != nil {
+		return false
+	}
+	directory := strings.Trim(path.Clean("/"+values.Get("dir")), "/")
+	return host+"/"+repositoryPath == item.TrustPrefix &&
+		values.Get("ref") == item.Source.Ref &&
+		directory == strings.Trim(path.Clean("/"+item.Selection.Kit), "/")
+}
+
+// gitAgentTrust returns the trusted repository prefix of a pinned
+// git+https:// or git+ssh:// kit reference.
+func gitAgentTrust(reference string) (string, error) {
+	repository, fragment, found := strings.Cut(strings.TrimPrefix(reference, "git+"), "#")
+	if !found {
+		return "", fmt.Errorf("expected a #ref= fragment that pins the kit")
+	}
+	if strings.Contains(repository, "?") {
+		return "", fmt.Errorf("repository URL must not contain a query")
+	}
+	values, err := url.ParseQuery(fragment)
+	if err != nil || values.Get("ref") == "" {
+		return "", fmt.Errorf("expected a #ref= fragment that pins the kit")
+	}
+	host, repositoryPath, err := splitGitRepository(repository)
+	if err != nil {
+		return "", err
+	}
+	return host + "/" + repositoryPath, nil
+}
+
+// ociAgentTrust returns the repository of an OCI kit reference that is pinned
+// to a digest or a tag other than latest.
+func ociAgentTrust(reference string) (string, error) {
+	repository, digest, hasDigest := strings.Cut(reference, "@")
+	if hasDigest {
+		if !strings.HasPrefix(digest, "sha256:") || len(digest) != len("sha256:")+64 {
+			return "", fmt.Errorf("expected a sha256 digest")
+		}
+	} else {
+		slash := strings.LastIndex(reference, "/")
+		colon := strings.LastIndex(reference, ":")
+		if colon <= slash {
+			return "", fmt.Errorf("expected a tag or digest that pins the kit")
+		}
+		repository = reference[:colon]
+		if tag := reference[colon+1:]; tag == "" || tag == "latest" {
+			return "", fmt.Errorf("expected a tag other than latest, or a digest, that pins the kit")
+		}
+	}
+	registry, _, found := strings.Cut(repository, "/")
+	if !found || strings.ContainsAny(repository, "?#") || (!strings.ContainsAny(registry, ".:") && registry != "localhost") {
+		return "", fmt.Errorf("expected a registry host, such as docker.io, and a namespace")
+	}
+	return repository, nil
 }
 
 func cloneCommands(commands []Command) []Command {
@@ -122,6 +238,13 @@ func updateTrust(trust *Trust, seenPrefixes map[string]struct{}, item LinkedSele
 	}
 	if _, exists := seenPrefixes[item.TrustPrefix]; exists {
 		return
+	}
+	// A registry-wide source such as docker.io/ already trusts everything
+	// beneath it.
+	for seen := range seenPrefixes {
+		if strings.HasSuffix(seen, "/") && strings.HasPrefix(item.TrustPrefix, seen) {
+			return
+		}
 	}
 	seenPrefixes[item.TrustPrefix] = struct{}{}
 	trust.AllowedSources = append(trust.AllowedSources, item.TrustPrefix)

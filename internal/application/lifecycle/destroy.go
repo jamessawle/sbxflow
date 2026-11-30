@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"context"
+	"path/filepath"
 
 	sandboxport "github.com/jamessawle/sbxflow/internal/ports/sandbox"
 )
@@ -29,5 +30,5 @@ func (r DestroyRunner) Run(ctx context.Context, start string, force bool, stream
 		return nil
 	}
 
-	return removeSandbox(ctx, r.Sandboxes, target.Name, force, streams)
+	return removeSandbox(ctx, r.Sandboxes, target.Name, filepath.Dir(target.Declaration), force, streams)
 }

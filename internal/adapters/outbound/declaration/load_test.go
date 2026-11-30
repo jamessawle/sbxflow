@@ -61,7 +61,12 @@ sandbox:
 
 	for _, agent := range []string{
 		"claude", "codex", "copilot", "cursor", "docker-agent",
-		"droid", "gemini", "kiro", "opencode", "shell",
+		"droid", "kiro", "opencode", "shell",
+		"docker.io/sbx/codex:0.172.0",
+		"ghcr.io/example/agents/codex@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		"git+https://github.com/example/agents.git#ref=v1&dir=codex",
+		"/opt/kits/codex",
+		"/opt/agent kits/codex",
 	} {
 		t.Run(agent, func(t *testing.T) {
 			document := strings.Replace(valid, "agent: codex", "agent: "+agent, 1)
@@ -114,7 +119,7 @@ func TestLoadRepositoryDeclaration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if configuration.Sandbox.Name != "sbxflow" || configuration.Sandbox.Agent != "codex" {
+	if configuration.Sandbox.Name != "sbxflow" || configuration.Sandbox.Agent != "docker.io/sbx/codex:0.172.0" {
 		t.Fatalf("unexpected repository declaration: %#v", configuration.Sandbox)
 	}
 }
@@ -209,12 +214,18 @@ sandbox:
 		"multiple documents": {document: valid + "---\n" + valid, want: "exactly one"},
 		"unsupported version": {document: strings.Replace(valid, "version: 1", "version: 2", 1),
 			want: "version"},
-		"unsupported agent":          {document: strings.Replace(valid, "agent: codex", "agent: typo", 1), want: "/sandbox/agent"},
-		"unknown root field":         {document: valid + "unknown: true\n", want: "additional properties"},
-		"empty workspace":            {document: strings.Replace(valid, "  kits:", "  workspace: {}\n  kits:", 1), want: "minProperties"},
-		"unknown workspace field":    {document: strings.Replace(valid, "  kits:", "  workspace:\n    unknown: true\n  kits:", 1), want: "unknown"},
-		"unsupported workspace mode": {document: strings.Replace(valid, "  kits:", "  workspace:\n    mode: shared\n  kits:", 1), want: "/sandbox/workspace/mode"},
-		"wrong source shape":         {document: strings.Replace(valid, "        ref: v1", "        base: ghcr.io/example", 1), want: "sources"},
+		"unsupported agent":           {document: strings.Replace(valid, "agent: codex", "agent: typo", 1), want: "/sandbox/agent"},
+		"retired gemini agent":        {document: strings.Replace(valid, "agent: codex", "agent: gemini", 1), want: "/sandbox/agent"},
+		"relative agent kit path":     {document: strings.Replace(valid, "agent: codex", "agent: ./kits/codex", 1), want: "/sandbox/agent"},
+		"agent kit without pin":       {document: strings.Replace(valid, "agent: codex", "agent: docker.io/sbx/codex", 1), want: "/sandbox/agent"},
+		"unclean agent kit path":      {document: strings.Replace(valid, "agent: codex", "agent: /opt/kits/../codex", 1), want: "/sandbox/agent"},
+		"agent kit without registry":  {document: strings.Replace(valid, "agent: codex", "agent: sbx/codex:1.0", 1), want: "/sandbox/agent"},
+		"agent Git kit misplaced ref": {document: strings.Replace(valid, "agent: codex", "agent: git+https://github.com/x/agents.git#myref=1", 1), want: "/sandbox/agent"},
+		"unknown root field":          {document: valid + "unknown: true\n", want: "additional properties"},
+		"empty workspace":             {document: strings.Replace(valid, "  kits:", "  workspace: {}\n  kits:", 1), want: "minProperties"},
+		"unknown workspace field":     {document: strings.Replace(valid, "  kits:", "  workspace:\n    unknown: true\n  kits:", 1), want: "unknown"},
+		"unsupported workspace mode":  {document: strings.Replace(valid, "  kits:", "  workspace:\n    mode: shared\n  kits:", 1), want: "/sandbox/workspace/mode"},
+		"wrong source shape":          {document: strings.Replace(valid, "        ref: v1", "        base: ghcr.io/example", 1), want: "sources"},
 		"unknown source field": {document: strings.Replace(valid, "        ref: v1", "        ref: v1\n        mystery: value", 1),
 			want: "mystery"},
 		"duplicate selection":    {document: valid + "      - source: community\n        kit: tooling\n", want: "items at 0 and 1 are equal"},

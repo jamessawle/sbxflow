@@ -10,8 +10,10 @@ import (
 
 const dockerUpdateNoticeTitle = "Docker Sandboxes Update Available"
 
+// sandboxListing is the sbx 0.54 `ls --json` result, a top-level array of
+// sandbox records. A nil Sandboxes means the listing was JSON null.
 type sandboxListing struct {
-	Sandboxes *[]sandboxListingEntry `json:"sandboxes"`
+	Sandboxes *[]sandboxListingEntry
 }
 
 type sandboxListingEntry struct {
@@ -24,7 +26,7 @@ type sandboxListingEntry struct {
 func decodeSandboxListing(output []byte) (sandboxListing, error) {
 	decoder := json.NewDecoder(bytes.NewReader(output))
 	var listing sandboxListing
-	if err := decoder.Decode(&listing); err != nil {
+	if err := decoder.Decode(&listing.Sandboxes); err != nil {
 		return sandboxListing{}, err
 	}
 
