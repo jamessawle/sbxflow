@@ -30,13 +30,10 @@ GitHub release, executable archive, checksum manifest, or Homebrew update.
    mise run validate
    ```
 
-   There is deliberately no local packaging check. The release workflow tracks
-   the GoReleaser nightly, because the fix that makes generated casks pass
-   `brew style` is merged upstream but unreleased, and Mise cannot install that
-   build. A locally pinned GoReleaser would generate a different cask from the
-   one the workflow publishes, so the tap's own test-bot job is the only
-   trustworthy gate. Restore a local check when GoReleaser 2.18.0 ships and the
-   workflow can pin a release version again; see issue #63.
+   There is no local packaging check yet, so the tap's own test-bot job is the
+   only gate on the generated cask. The release workflow and `mise.toml` pin
+   the same GoReleaser release, so a local check can now generate the cask the
+   workflow publishes; restoring one is tracked in issue #63.
 
 4. Build and smoke-test the release commit on a supported host with an `sbx`
    version inside the range documented in `README.md`:
