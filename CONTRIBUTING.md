@@ -168,10 +168,9 @@ publish the GitHub release, and open a Homebrew cask update in
 `HOMEBREW_TAP_GITHUB_TOKEN` Actions secret whose token can write contents to the
 tap repository and create the update pull request.
 
-The workflow tracks the GoReleaser nightly rather than a pinned release, because
-the fix that makes generated casks pass the tap's `brew style` job is merged
-upstream but unreleased. The tap's own test-bot job is therefore the gate on the
-generated cask; there is no local packaging check. See `docs/releasing.md`.
+The workflow pins the same GoReleaser release as `mise.toml`. The tap's own
+test-bot job is currently the gate on the generated cask; there is no local
+packaging check yet. See `docs/releasing.md`.
 
 Do not move a published release tag; follow the runbook's partial-failure
 guidance and issue a new version when published artifacts must change.
