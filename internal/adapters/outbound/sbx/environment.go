@@ -40,7 +40,7 @@ type cloneWorkspaceDocument struct {
 // kitReferences lists the kits of an environment, starting with the kit that
 // supplies the agent, if any.
 func kitReferences(environment sandboxport.Environment) []string {
-	kits := make([]string, 0, len(environment.Kits)+1)
+	var kits []string
 	if environment.AgentKit != "" {
 		kits = append(kits, environment.AgentKit)
 	}
