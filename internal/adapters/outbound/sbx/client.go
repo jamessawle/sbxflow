@@ -67,7 +67,7 @@ func (c Client) AllowNetwork(ctx context.Context, request NetworkAllowRequest) e
 	if err != nil {
 		return fmt.Errorf("locate sbx for sandbox network allow: %w", err)
 	}
-	output := c.Commands.Run(ctx, executable, "policy", "allow", "network", "--sandbox", request.Name, strings.Join(request.Resources, ","))
+	output := c.Commands.Run(ctx, executable, noInput, "policy", "allow", "network", "--sandbox", request.Name, strings.Join(request.Resources, ","))
 	return capturedError(output, "allow network resources for Docker Sandbox %q", request.Name)
 }
 
@@ -84,7 +84,9 @@ func capturedError(output sandboxport.Output, operation string, values ...any) e
 	return fmt.Errorf("%s: %w", prefix, output.Err)
 }
 
-// ValidateKits validates local kit paths sequentially.
+// ValidateKits validates local kit paths sequentially. Validation is offline:
+// it needs neither the Docker Sandboxes daemon nor a sign-in, and it does not
+// apply persistent kit policy, which sbxflow derives per invocation instead.
 func (c Client) ValidateKits(ctx context.Context, paths []string) ([]sandboxport.Output, error) {
 	if len(paths) == 0 {
 		return nil, nil
@@ -95,7 +97,7 @@ func (c Client) ValidateKits(ctx context.Context, paths []string) ([]sandboxport
 	}
 	outputs := make([]sandboxport.Output, 0, len(paths))
 	for _, path := range paths {
-		outputs = append(outputs, c.Commands.Run(ctx, executable, "kit", "validate", path))
+		outputs = append(outputs, c.Commands.Run(ctx, executable, noInput, "kit", "validate", "--offline", path))
 	}
 	return outputs, nil
 }
@@ -106,7 +108,7 @@ func (c Client) Exists(ctx context.Context, name string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("locate sbx for sandbox lookup: %w", err)
 	}
-	output := c.Commands.Run(ctx, executable, "ls", "--quiet")
+	output := c.Commands.Run(ctx, executable, noInput, "ls", "--quiet")
 	if output.Err != nil {
 		diagnostics := strings.TrimSpace(strings.Join(nonempty(string(output.Stderr), string(output.Stdout)), ": "))
 		if diagnostics != "" {
@@ -129,7 +131,7 @@ func (c Client) Inspect(ctx context.Context, name string) (sandboxport.State, er
 	if err != nil {
 		return "", fmt.Errorf("locate sbx for sandbox state inspection: %w", err)
 	}
-	output := c.Commands.Run(ctx, executable, "ls", "--json")
+	output := c.Commands.Run(ctx, executable, noInput, "ls", "--json")
 	if output.Err != nil {
 		diagnostics := strings.TrimSpace(strings.Join(nonempty(string(output.Stderr), string(output.Stdout)), ": "))
 		if diagnostics != "" {
@@ -188,7 +190,7 @@ func (c Client) RunSandbox(ctx context.Context, request RunRequest, streams Stre
 func (c Client) ExecuteCommand(ctx context.Context, request CommandRequest, streams Streams) error {
 	return c.runEnvironmentCommand(ctx, "sandbox command execution", request.Environment,
 		func(path string) []string {
-			return append([]string{"env", "exec", path, "--"}, request.Command...)
+			return append([]string{noInput, "env", "exec", path, "--"}, request.Command...)
 		},
 		InteractiveInvocation{Stdout: streams.Out, Stderr: streams.Err},
 	)
@@ -243,7 +245,7 @@ func (c Client) StopSandbox(ctx context.Context, name string, streams Streams) e
 	}
 	return c.Interactive.Run(ctx, InteractiveInvocation{
 		Executable: executable,
-		Args:       []string{"stop", name},
+		Args:       []string{noInput, "stop", name},
 		Stdout:     streams.Out,
 		Stderr:     streams.Err,
 	})

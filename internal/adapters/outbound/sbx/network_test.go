@@ -42,7 +42,7 @@ func TestAllowNetworkJoinsOrderedResourcesAndSkipsEmptyInput(t *testing.T) {
 	}
 	// Docker Sandboxes takes one comma-separated RESOURCES argument and rejects a
 	// second positional as a mistaken sandbox name.
-	want := []string{"policy", "allow", "network", "--sandbox", "project", "first.example,second.example:443"}
+	want := []string{"--no-input", "policy", "allow", "network", "--sandbox", "project", "first.example,second.example:443"}
 	if !reflect.DeepEqual(runner.calls[0].args, want) {
 		t.Fatalf("args = %#v, want %#v", runner.calls[0].args, want)
 	}

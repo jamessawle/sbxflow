@@ -26,10 +26,10 @@ func TestSandboxClientExecutesLiteralCommandWithMatchingOutput(t *testing.T) {
 		t.Fatalf("ExecuteCommand() error = %v, calls = %d", err, interactive.calls)
 	}
 	invocation := interactive.invocation
-	if len(invocation.Args) != 7 || !reflect.DeepEqual(invocation.Args[:2], []string{"env", "exec"}) || invocation.Args[3] != "--" || !reflect.DeepEqual(invocation.Args[4:], command) || invocation.Stdin != nil || invocation.Stdout != &stdout || invocation.Stderr != &stderr {
+	if len(invocation.Args) != 8 || !reflect.DeepEqual(invocation.Args[:3], []string{"--no-input", "env", "exec"}) || invocation.Args[4] != "--" || !reflect.DeepEqual(invocation.Args[5:], command) || invocation.Stdin != nil || invocation.Stdout != &stdout || invocation.Stderr != &stderr {
 		t.Fatalf("invocation = %#v, want literal non-interactive invocation", invocation)
 	}
-	if _, err := os.Stat(invocation.Args[2]); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(invocation.Args[3]); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("temporary environment still exists or stat failed: %v", err)
 	}
 }

@@ -183,7 +183,7 @@ func assertArguments(t *testing.T, interactive *recordingInteractiveRunner) {
 	wantArgs := [][]string{
 		{"env", "create", "<file>"},
 		{"env", "run", "<file>"},
-		{"env", "exec", "<file>", "--", "printf", "%s", "$HOME; literal"},
+		{"--no-input", "env", "exec", "<file>", "--", "printf", "%s", "$HOME; literal"},
 		{"env", "rm", "--force", "<file>"},
 	}
 	gotArgs := make([][]string, len(interactive.invocations))
@@ -284,8 +284,10 @@ func (runner *recordingInteractiveRunner) Run(ctx context.Context, invocation In
 }
 
 func environmentPathIndex(args []string) int {
-	if len(args) >= 4 && args[1] == "rm" && args[2] == "--force" {
-		return 3
+	for index, arg := range args {
+		if strings.HasSuffix(arg, ".yaml") {
+			return index
+		}
 	}
-	return 2
+	return -1
 }

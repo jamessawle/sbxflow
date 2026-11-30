@@ -35,3 +35,18 @@ func (r *recordingRunner) Run(_ context.Context, _ string, args ...string) Outpu
 	r.calls = append(r.calls, append([]string(nil), args...))
 	return r.output
 }
+
+func TestValidateKitsValidatesEachLocalKitOfflineWithoutPrompting(t *testing.T) {
+	commands := &recordingRunner{}
+	outputs, err := (Client{Commands: commands}).ValidateKits(context.Background(), []string{"/repo/kits/a", "/repo/kits/b"})
+	if err != nil || len(outputs) != 2 {
+		t.Fatalf("ValidateKits() = %d outputs, %v", len(outputs), err)
+	}
+	want := [][]string{
+		{"--no-input", "kit", "validate", "--offline", "/repo/kits/a"},
+		{"--no-input", "kit", "validate", "--offline", "/repo/kits/b"},
+	}
+	if !reflect.DeepEqual(commands.calls, want) {
+		t.Fatalf("calls = %#v, want %#v", commands.calls, want)
+	}
+}

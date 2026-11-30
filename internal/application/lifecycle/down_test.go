@@ -47,7 +47,7 @@ func TestDownRunnerAbsentAndSimilarNamesAreNoOps(t *testing.T) {
 		if err := runner.Run(context.Background(), "/repo", Streams{}); err != nil {
 			t.Fatalf("Run() error = %v for list output %q", err, output)
 		}
-		if commands.runs != 1 || !reflect.DeepEqual(commands.args, []string{"ls", "--quiet"}) || interactive.calls != 0 {
+		if commands.runs != 1 || !reflect.DeepEqual(commands.args, []string{"--no-input", "ls", "--quiet"}) || interactive.calls != 0 {
 			t.Fatalf("list output %q: commands = %#v, interactive calls = %d", output, commands, interactive.calls)
 		}
 	}
@@ -71,7 +71,7 @@ func TestDownRunnerStopsExactExistingSandboxWithAttachedOutput(t *testing.T) {
 	}
 	want := sbx.InteractiveInvocation{
 		Executable: "/bin/sbx",
-		Args:       []string{"stop", "project"},
+		Args:       []string{"--no-input", "stop", "project"},
 		Stdout:     &stdout,
 		Stderr:     &stderr,
 	}

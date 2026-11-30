@@ -21,18 +21,19 @@ func TestInspectUsesExactMachineReadableState(t *testing.T) {
 		output string
 		want   sandboxport.State
 	}{
-		{name: "running", output: `{"sandboxes":[{"name":"other","status":"stopped"},{"name":"project","status":"running"}]}`, want: sandboxport.StateRunning},
-		{name: "stopped", output: `{"sandboxes":[{"name":"project","status":"stopped"}]}`, want: sandboxport.StateStopped},
-		{name: "exact name", output: `{"sandboxes":[{"name":"project-extra","status":"running"}]}`, want: sandboxport.StateAbsent},
-		{name: "absent", output: `{"sandboxes":[]}`, want: sandboxport.StateAbsent},
+		{name: "running", output: `[{"name":"other","status":"stopped"},{"name":"project","status":"running"}]`, want: sandboxport.StateRunning},
+		{name: "stopped", output: `[{"name":"project","status":"stopped"}]`, want: sandboxport.StateStopped},
+		{name: "exact name", output: `[{"name":"project-extra","status":"running"}]`, want: sandboxport.StateAbsent},
+		{name: "absent", output: `[]`, want: sandboxport.StateAbsent},
+		{name: "recorded 0.54.1 fields", output: `[{"name":"project","id":"aac030e0-53c4-45f7-87a2-d3d349772617","agent":"shell","status":"stopped","last_used_at":"2026-10-06T09:14:53.021681Z","mounts":["/workspace/project:/workspace/project"],"workspaces":["/workspace/project"],"created_at":"2026-10-06T09:11:47Z"}]`, want: sandboxport.StateStopped},
 		{
 			name:   "running before box-drawn update notice",
-			output: `{"sandboxes":[{"name":"project","status":"running"}]}` + dockerUpdateNotice,
+			output: `[{"name":"project","status":"running"}]` + dockerUpdateNotice,
 			want:   sandboxport.StateRunning,
 		},
 		{
 			name:   "stopped before styled update notice",
-			output: `{"sandboxes":[{"name":"project","status":"stopped"}]}` + "\n\n\x1b[1;36mDocker Sandboxes Update Available\x1b[0m\nRun your preferred upgrade command.\n",
+			output: `[{"name":"project","status":"stopped"}]` + "\n\n\x1b[1;36mDocker Sandboxes Update Available\x1b[0m\nRun your preferred upgrade command.\n",
 			want:   sandboxport.StateStopped,
 		},
 	} {
@@ -42,7 +43,7 @@ func TestInspectUsesExactMachineReadableState(t *testing.T) {
 			if err != nil || got != test.want {
 				t.Fatalf("Inspect() = %v, %v, want %v, nil", got, err, test.want)
 			}
-			if !reflect.DeepEqual(commands.args, []string{"ls", "--json"}) {
+			if !reflect.DeepEqual(commands.args, []string{"--no-input", "ls", "--json"}) {
 				t.Fatalf("args = %#v", commands.args)
 			}
 		})
@@ -56,19 +57,20 @@ func TestInspectRejectsInvalidResults(t *testing.T) {
 		want   string
 	}{
 		{name: "malformed", output: []byte(`{`), want: "decode"},
-		{name: "malformed before notice", output: []byte(`{"sandboxes":[}` + dockerUpdateNotice), want: "decode"},
-		{name: "leading contamination", output: []byte("checking for updates\n" + `{"sandboxes":[]}`), want: "decode"},
-		{name: "multiple documents", output: []byte(`{"sandboxes":[]}` + "\n" + `{"sandboxes":[]}`), want: "multiple JSON documents"},
-		{name: "multiple documents before notice", output: []byte(`{"sandboxes":[]}` + "\n{}" + dockerUpdateNotice), want: "multiple JSON documents"},
-		{name: "invalid UTF-8", output: append([]byte(`{"sandboxes":[]}`), 0xff), want: "unexpected trailing output"},
-		{name: "invalid UTF-8 in name", output: []byte("{\"sandboxes\":[{\"name\":\"proj\xffct\",\"status\":\"running\"}]}"), want: "invalid UTF-8"},
-		{name: "invalid UTF-8 in status", output: []byte("{\"sandboxes\":[{\"name\":\"project\",\"status\":\"run\xffning\"}]}"), want: "invalid UTF-8"},
-		{name: "invalid UTF-8 in name before notice", output: []byte("{\"sandboxes\":[{\"name\":\"proj\xffct\",\"status\":\"running\"}]}" + dockerUpdateNotice), want: "invalid UTF-8"},
-		{name: "near-match notice title", output: []byte(`{"sandboxes":[]}` + "\nDocker Sandbox Update Available\n"), want: "unexpected trailing output"},
-		{name: "unknown trailing output", output: []byte(`{"sandboxes":[]}` + "\nunrelated warning\n"), want: "unexpected trailing output"},
-		{name: "missing collection", output: []byte(`{}`), want: "missing sandboxes collection"},
-		{name: "duplicate", output: []byte(`{"sandboxes":[{"name":"project","status":"running"},{"name":"project","status":"running"}]}`), want: "2 exact-name matches"},
-		{name: "unknown", output: []byte(`{"sandboxes":[{"name":"project","status":"starting"}]}`), want: "unrecognized lifecycle state"},
+		{name: "malformed before notice", output: []byte(`[{` + dockerUpdateNotice), want: "decode"},
+		{name: "leading contamination", output: []byte("checking for updates\n" + `[]`), want: "decode"},
+		{name: "multiple documents", output: []byte(`[]` + "\n" + `[]`), want: "multiple JSON documents"},
+		{name: "multiple documents before notice", output: []byte(`[]` + "\n{}" + dockerUpdateNotice), want: "multiple JSON documents"},
+		{name: "invalid UTF-8", output: append([]byte(`[]`), 0xff), want: "unexpected trailing output"},
+		{name: "invalid UTF-8 in name", output: []byte("[{\"name\":\"proj\xffct\",\"status\":\"running\"}]"), want: "invalid UTF-8"},
+		{name: "invalid UTF-8 in status", output: []byte("[{\"name\":\"project\",\"status\":\"run\xffning\"}]"), want: "invalid UTF-8"},
+		{name: "invalid UTF-8 in name before notice", output: []byte("[{\"name\":\"proj\xffct\",\"status\":\"running\"}]" + dockerUpdateNotice), want: "invalid UTF-8"},
+		{name: "near-match notice title", output: []byte(`[]` + "\nDocker Sandbox Update Available\n"), want: "unexpected trailing output"},
+		{name: "unknown trailing output", output: []byte(`[]` + "\nunrelated warning\n"), want: "unexpected trailing output"},
+		{name: "previous object envelope", output: []byte(`{"sandboxes":[]}`), want: "decode"},
+		{name: "missing collection", output: []byte(`null`), want: "missing sandboxes collection"},
+		{name: "duplicate", output: []byte(`[{"name":"project","status":"running"},{"name":"project","status":"running"}]`), want: "2 exact-name matches"},
+		{name: "unknown", output: []byte(`[{"name":"project","status":"starting"}]`), want: "unrecognized lifecycle state"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := (sbx.Client{Commands: &fakeCommandRunner{output: sbx.Output{Stdout: test.output}}}).Inspect(context.Background(), "project")
@@ -80,7 +82,7 @@ func TestInspectRejectsInvalidResults(t *testing.T) {
 }
 
 func TestInspectBoundsUnexpectedTrailingOutputError(t *testing.T) {
-	const privateListing = `{"sandboxes":[{"name":"private-project-at-/Users/example/secret","status":"running"}]}`
+	const privateListing = `[{"name":"private-project-at-/Users/example/secret","status":"running"}]`
 	trailing := strings.Repeat("unrecognized output ", 100)
 	_, err := (sbx.Client{Commands: &fakeCommandRunner{output: sbx.Output{Stdout: []byte(privateListing + trailing)}}}).Inspect(context.Background(), "project")
 	if err == nil || !strings.Contains(err.Error(), "unexpected trailing output") || !strings.Contains(err.Error(), "1999 bytes") {
@@ -132,7 +134,7 @@ func TestRunnerReportsWarningsBeforeLifecycleLookup(t *testing.T) {
 	report.Warnings = []string{"workspace mode is omitted"}
 	commands := &fakeCommandRunner{
 		path:   "/bin/sbx",
-		output: sbx.Output{Stdout: []byte(`{"sandboxes":[]}`)},
+		output: sbx.Output{Stdout: []byte(`[]`)},
 		onLookup: func() {
 			want := "Configuration valid: /repo/sbxflow.yaml\nWarning: workspace mode is omitted\n"
 			if stderr.String() != want {
@@ -150,7 +152,7 @@ func TestRunnerReportsValidationSuccessBeforeLifecycleLookup(t *testing.T) {
 	var stderr bytes.Buffer
 	commands := &fakeCommandRunner{
 		path:   "/bin/sbx",
-		output: sbx.Output{Stdout: []byte(`{"sandboxes":[]}`)},
+		output: sbx.Output{Stdout: []byte(`[]`)},
 		onLookup: func() {
 			if got, want := stderr.String(), "Configuration valid: /repo/sbxflow.yaml\n"; got != want {
 				t.Fatalf("stderr before lookup = %q, want %q", got, want)
@@ -188,12 +190,12 @@ func TestRunnerSelectsExactMissingAndExistingArguments(t *testing.T) {
 	}{
 		{
 			name:       "missing",
-			listOutput: `{"sandboxes":[{"name":"other","status":"running"}]}`,
+			listOutput: `[{"name":"other","status":"running"}]`,
 			wantOps:    []string{"create", "run"},
 		},
 		{
 			name:       "existing",
-			listOutput: `{"sandboxes":[{"name":"project","status":"running"}]}`,
+			listOutput: `[{"name":"project","status":"running"}]`,
 			wantOps:    []string{"run"},
 		},
 	} {
@@ -445,7 +447,7 @@ func TestRunnerMarksAttachedProcessFailureAsRendered(t *testing.T) {
 	interactive := &fakeInteractiveRunner{err: errors.New("exit 9")}
 	runner := UpRunner{
 		Validation: fakeValidator{report: validReport()},
-		Sandboxes:  sbx.Client{Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte(`{"sandboxes":[]}`)}}, Interactive: interactive},
+		Sandboxes:  sbx.Client{Commands: &fakeCommandRunner{path: "/bin/sbx", output: sbx.Output{Stdout: []byte(`[]`)}}, Interactive: interactive},
 	}
 	_, err := runner.Run(context.Background(), "/repo", UpOptions{}, Streams{Err: io.Discard})
 	var attached AttachedProcessError

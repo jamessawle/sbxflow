@@ -192,7 +192,9 @@ sandbox:
 	logPath := filepath.Join(fakeDirectory, "calls.log")
 	fakeSbx := filepath.Join(fakeDirectory, "sbx")
 	script := `#!/bin/sh
-printf '%s\n' "$*" >> "$SBX_TEST_LOG"
+noinput=
+if [ "$1" = --no-input ]; then noinput='--no-input '; shift; fi
+printf '%s%s\n' "$noinput" "$*" >> "$SBX_TEST_LOG"
 if [ "$1 $2" != "kit validate" ]; then
   echo 'state-mutating or remote invocation attempted' >&2
   exit 9
@@ -244,7 +246,7 @@ func assertValidateSuccess(t *testing.T, stdout, stderr string, exitCode int, de
 	if err != nil {
 		t.Fatalf("canonicalize local kit: %v", err)
 	}
-	if got := strings.TrimSpace(string(calls)); got != "kit validate "+canonicalLocalKit {
+	if got := strings.TrimSpace(string(calls)); got != "--no-input kit validate --offline "+canonicalLocalKit {
 		t.Fatalf("sbx calls = %q, want only local kit validation", got)
 	}
 }
@@ -319,6 +321,8 @@ sandbox:
 	fakeDirectory := t.TempDir()
 	fakeSbx := filepath.Join(fakeDirectory, "sbx")
 	script := `#!/bin/sh
+noinput=
+if [ "$1" = --no-input ]; then noinput='--no-input '; shift; fi
 record_environment() {
   operation=$1
   environment_file=$2
@@ -329,7 +333,7 @@ record_environment() {
 }
 case "$1" in
   env) ;;
-  *) printf '%s\n' "$*" >> "$SBX_TEST_LOG" ;;
+  *) printf '%s%s\n' "$noinput" "$*" >> "$SBX_TEST_LOG" ;;
 esac
 case "$1 $2" in
   "kit validate")
@@ -341,9 +345,9 @@ case "$1 $2" in
       exit 6
     fi
     if [ -n "${SBX_TEST_EXISTING:-}" ]; then
-      printf '{"sandboxes":[{"name":"%s","status":"%s"}]}\n' "$SBX_TEST_EXISTING" "${SBX_TEST_STATUS:-stopped}"
+      printf '[{"name":"%s","status":"%s"}]\n' "$SBX_TEST_EXISTING" "${SBX_TEST_STATUS:-stopped}"
     else
-      printf '{"sandboxes":[]}\n'
+      printf '[]\n'
     fi
     ;;
 	"policy allow")
@@ -367,7 +371,7 @@ case "$1 $2" in
 		;;
 	"env exec")
 		environment_file=$3
-		printf 'env exec <env> --' >> "$SBX_TEST_LOG"
+		printf '%senv exec <env> --' "$noinput" >> "$SBX_TEST_LOG"
 		shift 4
 		printf ' %s' "$@" >> "$SBX_TEST_LOG"
 		printf '\n' >> "$SBX_TEST_LOG"
@@ -492,13 +496,13 @@ type creationRun struct {
 // creationCalls returns the sbx invocations expected of a creating `up` run,
 // with any preceding invocations inserted before creation.
 func (fixture executableUpFixture) creationCalls(preceding ...string) []string {
-	calls := []string{"kit validate " + fixture.canonicalLocalKit, "ls --json"}
+	calls := []string{"--no-input kit validate --offline " + fixture.canonicalLocalKit, "--no-input ls --json"}
 	calls = append(calls, preceding...)
 	return append(calls,
 		"env create <env>",
-		"policy allow network --sandbox executable-up api.example.com",
-		"env exec <env> -- printf hook-output",
-		"env exec <env> -- sh -c printf shell-hook",
+		"--no-input policy allow network --sandbox executable-up api.example.com",
+		"--no-input env exec <env> -- printf hook-output",
+		"--no-input env exec <env> -- sh -c printf shell-hook",
 		"env run <env>",
 	)
 }
@@ -662,13 +666,13 @@ func (fixture executableUpFixture) forceRunning(t *testing.T) {
 		t.Fatalf("read calls: %v", err)
 	}
 	wantCalls := []string{
-		"kit validate " + canonicalLocalKit,
-		"ls --json",
+		"--no-input kit validate --offline " + canonicalLocalKit,
+		"--no-input ls --json",
 		"env rm --force <env>",
 		"env create <env>",
-		"policy allow network --sandbox executable-up api.example.com",
-		"env exec <env> -- printf hook-output",
-		"env exec <env> -- sh -c printf shell-hook",
+		"--no-input policy allow network --sandbox executable-up api.example.com",
+		"--no-input env exec <env> -- printf hook-output",
+		"--no-input env exec <env> -- sh -c printf shell-hook",
 		"env run <env>",
 	}
 	if got := strings.Split(strings.TrimSpace(string(calls)), "\n"); !reflect.DeepEqual(got, wantCalls) {
@@ -795,7 +799,9 @@ sandbox:
 	logPath := filepath.Join(fakeDirectory, "calls.log")
 	fakeSbx := filepath.Join(fakeDirectory, "sbx")
 	script := `#!/bin/sh
-printf '%s\n' "$*" >> "$SBX_TEST_LOG"
+noinput=
+if [ "$1" = --no-input ]; then noinput='--no-input '; shift; fi
+printf '%s%s\n' "$noinput" "$*" >> "$SBX_TEST_LOG"
 case "$1 $2" in
   "ls --quiet")
     echo 'executable-down'
@@ -829,7 +835,7 @@ esac
 	if err != nil {
 		t.Fatalf("read fake sbx calls: %v", err)
 	}
-	if got, want := string(calls), "ls --quiet\nstop executable-down\n"; got != want {
+	if got, want := string(calls), "--no-input ls --quiet\n--no-input stop executable-down\n"; got != want {
 		t.Fatalf("sbx calls = %q, want %q", got, want)
 	}
 }
@@ -867,9 +873,11 @@ sandbox:
 	fakeDirectory := t.TempDir()
 	fakeSbx := filepath.Join(fakeDirectory, "sbx")
 	script := `#!/bin/sh
+noinput=
+if [ "$1" = --no-input ]; then noinput='--no-input '; shift; fi
 case "$1" in
   env) ;;
-  *) printf '%s\n' "$*" >> "$SBX_TEST_LOG" ;;
+  *) printf '%s%s\n' "$noinput" "$*" >> "$SBX_TEST_LOG" ;;
 esac
 case "$1 $2" in
   "ls --quiet")
@@ -950,7 +958,7 @@ func (fixture executableDestroyFixture) confirmedRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read fake sbx calls: %v", err)
 	}
-	if got, want := string(calls), "ls --quiet\nenv rm <env>\n"; got != want {
+	if got, want := string(calls), "--no-input ls --quiet\nenv rm <env>\n"; got != want {
 		t.Fatalf("sbx calls = %q, want %q", got, want)
 	}
 }
@@ -994,7 +1002,7 @@ func (fixture executableDestroyFixture) forcedRemoval(t *testing.T) {
 		args:       []string{"destroy", "-f"},
 		existing:   "executable-destroy",
 		wantStdout: "forced removal\n",
-		wantCalls:  "ls --quiet\nenv rm --force <env>\n",
+		wantCalls:  "--no-input ls --quiet\nenv rm --force <env>\n",
 	})
 }
 
@@ -1003,7 +1011,7 @@ func (fixture executableDestroyFixture) absentRemoval(t *testing.T) {
 		logName:   "absent-calls.log",
 		args:      []string{"destroy", "--force"},
 		existing:  "executable-destroy-extra",
-		wantCalls: "ls --quiet\n",
+		wantCalls: "--no-input ls --quiet\n",
 	})
 }
 
